@@ -1,0 +1,162 @@
+<div class="space-y-6">
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-semibold">My Jobs</h1>
+      <p class="text-slate-400 text-sm mt-1">Live from <span class="mono">qstat -u <%= user.hpc_username %></span></p>
+    </div>
+    <a href="/submit" class="bg-accent hover:bg-accent-soft text-white text-sm px-4 py-2 rounded-md">+ New job</a>
+  </div>
+
+  <div class="bg-ink-800 border border-ink-600 rounded-xl overflow-hidden">
+    <table class="w-full text-sm">
+      <thead class="bg-ink-700/60 text-slate-300 text-left text-xs uppercase tracking-wide">
+        <tr>
+          <th class="px-4 py-3">Job ID</th>
+          <th class="px-4 py-3">Name</th>
+          <th class="px-4 py-3">Queue</th>
+          <th class="px-4 py-3">Status</th>
+          <th class="px-4 py-3">Elapsed</th>
+          <th class="px-4 py-3"></th>
+        </tr>
+      </thead>
+      <tbody id="jobs-tbody" class="divide-y divide-ink-700">
+        <tr><td colspan="6" class="px-4 py-6 text-center text-slate-500">Loading…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Log viewer modal -->
+<div id="log-modal" class="hidden fixed inset-0 bg-black/70 z-50 p-4 sm:p-8">
+  <div class="bg-ink-800 border border-ink-600 rounded-xl max-w-5xl w-full mx-auto h-full flex flex-col">
+    <div class="px-5 py-3 border-b border-ink-600 flex items-center justify-between">
+      <div>
+        <div class="font-semibold" id="log-title">Log</div>
+        <div class="text-xs text-slate-400 mono" id="log-path">—</div>
+      </div>
+      <div class="flex items-center gap-3">
+        <label class="text-xs text-slate-400 flex items-center gap-1">
+          <input type="checkbox" id="log-autoscroll" checked /> auto-scroll
+        </label>
+        <button id="log-close" class="text-slate-300 hover:text-white px-2">✕</button>
+      </div>
+    </div>
+    <div class="px-5 py-2 border-b border-ink-600 text-xs text-slate-300 flex flex-wrap gap-4" id="log-summary">—</div>
+    <div id="log-body" class="flex-1 overflow-auto p-4 mono text-xs bg-ink-900/60 scrollbar-thin"></div>
+  </div>
+</div>
+
+<script>
+const socket = window.__SOCKET__;
+let activeJobId = null;
+let activeLogPath = null;
+
+async function loadJobs() {
+  const r = await fetch('/api/jobs'); if (!r.ok) return;
+  const { jobs } = await r.json();
+  const tb = document.getElementById('jobs-tbody');
+  if (!jobs || jobs.length === 0) {
+    tb.innerHTML = '<tr><td colspan="6" class="px-4 py-6 text-center text-slate-500">No jobs. <a href="/submit" class="text-accent-soft hover:underline">Submit one</a></td></tr>';
+    return;
+  }
+  tb.innerHTML = jobs.map(j => `
+    <tr class="hover:bg-ink-700/40" id="row-${j.pbs_job_id}">
+      <td class="px-4 py-3 mono text-xs">${j.pbs_job_id}</td>
+      <td class="px-4 py-3">${j.name || '—'}</td>
+      <td class="px-4 py-3 text-slate-400">${j.queue}</td>
+      <td class="px-4 py-3">
+        <span class="text-xs px-2 py-0.5 rounded border status-${j.status}">${j.status}</span>
+      </td>
+      <td class="px-4 py-3 mono text-xs text-slate-400">${j.elapsed}</td>
+      <td class="px-4 py-3 text-right space-x-1">
+        <button onclick="openLog('${j.pbs_job_id}', '${j.name || ''}')"
+                class="text-xs px-2 py-1 rounded bg-ink-700 hover:bg-ink-600">Log</button>
+        ${j.status === 'R' || j.status === 'Q' ? `
+          <button onclick="cancelJob('${j.pbs_job_id}')"
+                  class="text-xs px-2 py-1 rounded bg-red-500/20 border border-red-500/40 text-red-300 hover:bg-red-500/30">Cancel</button>
+        ` : ''}
+      </td>
+    </tr>
+  `).join('');
+}
+
+async function cancelJob(pbsId) {
+  if (!confirm(`Cancel job ${pbsId}?`)) return;
+  const r = await fetch('/api/jobs/' + encodeURIComponent(pbsId), { method: 'DELETE' });
+  const j = await r.json();
+  if (!r.ok) return alert(j.error || 'Cancel failed');
+  loadJobs();
+}
+
+function colorize(line) {
+  const cls = /error|exception|traceback|failed/i.test(line) ? 'error'
+           : /warning/i.test(line) ? 'warn'
+           : /(accuracy|loss|epoch|val_)/i.test(line) ? 'metric' : '';
+  return `<div class="log-line ${cls}">${escapeHtml(line)}</div>`;
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+
+async function openLog(pbsId, name) {
+  activeJobId = pbsId;
+  document.getElementById('log-title').textContent = `${name} · ${pbsId}`;
+  document.getElementById('log-body').innerHTML = '<div class="text-slate-500">Fetching log…</div>';
+  document.getElementById('log-modal').classList.remove('hidden');
+
+  const r = await fetch(`/api/jobs/${encodeURIComponent(pbsId)}/log`);
+  const j = await r.json();
+
+  document.getElementById('log-path').textContent = j.path || '—';
+  if (!j.exists) {
+    document.getElementById('log-body').innerHTML = '<div class="text-slate-500">Log not yet available (job may still be queued).</div>';
+  } else {
+    const lines = (j.content || '').split('\n').filter(Boolean);
+    document.getElementById('log-body').innerHTML = lines.map(colorize).join('');
+    scrollLogToEnd();
+    activeLogPath = j.path;
+    socket?.emit('job:watchLog', { jobId: pbsId, path: j.path });
+  }
+
+  if (j.summary) {
+    const s = j.summary;
+    document.getElementById('log-summary').innerHTML = [
+      s.epochs_seen  ? `epochs: <span class="mono">${s.epochs_seen}</span>`  : '',
+      s.best_accuracy != null ? `best acc: <span class="mono text-green-400">${s.best_accuracy.toFixed(4)}</span>` : '',
+      s.best_val_acc  != null ? `best val: <span class="mono text-green-400">${s.best_val_acc.toFixed(4)}</span>`  : '',
+      s.final_loss    != null ? `loss: <span class="mono">${s.final_loss.toFixed(4)}</span>` : '',
+    ].filter(Boolean).join(' · ') || '—';
+  }
+}
+
+function closeLog() {
+  document.getElementById('log-modal').classList.add('hidden');
+  if (activeJobId) socket?.emit('job:unwatchLog', { jobId: activeJobId, path: activeLogPath });
+  activeJobId = null;
+  activeLogPath = null;
+}
+document.getElementById('log-close').addEventListener('click', closeLog);
+
+function scrollLogToEnd() {
+  if (!document.getElementById('log-autoscroll').checked) return;
+  const b = document.getElementById('log-body');
+  b.scrollTop = b.scrollHeight;
+}
+
+socket?.on('job:logUpdate', ({ jobId, lines }) => {
+  if (String(jobId) !== String(activeJobId)) return;
+  const body = document.getElementById('log-body');
+  lines.forEach(l => body.insertAdjacentHTML('beforeend', colorize(l)));
+  scrollLogToEnd();
+});
+socket?.on('job:statusChange', () => loadJobs());
+
+loadJobs();
+setInterval(loadJobs, 7000);
+
+// Deep link: /jobs#<pbsId>
+window.addEventListener('load', () => {
+  const h = location.hash.slice(1);
+  if (h) setTimeout(() => openLog(h, h), 500);
+});
+</script>

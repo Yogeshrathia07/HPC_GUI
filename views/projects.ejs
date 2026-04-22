@@ -1,0 +1,555 @@
+<div class="space-y-5">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-gray-900">Projects</h1>
+      <p class="text-sm text-gray-500 mt-0.5">All folders live inside <span class="mono bg-gray-100 px-1.5 py-0.5 rounded text-gray-700" id="hpc-web-dir">HPC_WEB/</span></p>
+    </div>
+    <button id="btn-new-project"
+      class="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition shadow-sm">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+      </svg>
+      New Project
+    </button>
+  </div>
+
+  <!-- Project cards grid -->
+  <div id="projects-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    <div class="text-sm text-gray-400 py-8">Loading…</div>
+  </div>
+
+  <!-- Detail panel -->
+  <div id="project-detail" class="hidden bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden"></div>
+
+</div>
+
+<!-- ── New Project Modal ──────────────────────────────────────────────────── -->
+<div id="new-project-modal" class="hidden fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6">
+    <h2 class="text-lg font-semibold text-gray-900 mb-5">Create New Project</h2>
+    <div class="space-y-4">
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Project Name <span class="text-red-500">*</span></label>
+        <input id="new-project-name" type="text" placeholder="e.g. ResNet Training"
+          class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm text-gray-900
+                 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-transparent" />
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">
+          Description <span class="text-gray-400 font-normal">(optional)</span>
+        </label>
+        <input id="new-project-desc" type="text" placeholder="Short description…"
+          class="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm text-gray-900
+                 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-transparent" />
+      </div>
+      <div id="new-project-error" class="hidden text-sm text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded-lg"></div>
+
+      <!-- Folder preview -->
+      <div class="bg-gray-50 border border-gray-200 rounded-lg p-3">
+        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Folder structure</p>
+        <div class="mono text-xs text-gray-600 space-y-0.5">
+          <div class="text-gray-400">HPC_WEB/</div>
+          <div class="pl-3">📁 <span id="folder-preview" class="text-indigo-600 font-semibold">project_name</span>/</div>
+          <div class="pl-7 text-gray-400">🐍 code/</div>
+          <div class="pl-7 text-gray-400">📓 notebooks/</div>
+          <div class="pl-7 text-gray-400">🗂️ data/</div>
+          <div class="pl-7 text-gray-400">📋 logs/</div>
+        </div>
+      </div>
+    </div>
+    <div class="flex items-center gap-3 mt-5 justify-end">
+      <button id="btn-cancel-modal" class="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition">Cancel</button>
+      <button id="btn-create-project"
+        class="px-4 py-2 text-sm bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-medium transition">
+        Create Project
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Delete Confirm Modal ───────────────────────────────────────────────── -->
+<div id="delete-modal" class="hidden fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6">
+    <div class="flex items-center gap-3 mb-3">
+      <div class="w-10 h-10 rounded-full bg-red-100 grid place-items-center shrink-0">
+        <svg class="w-5 h-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+            d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+        </svg>
+      </div>
+      <div>
+        <div class="font-semibold text-gray-900">Delete Project</div>
+        <div class="text-sm text-gray-500" id="delete-modal-text"></div>
+      </div>
+    </div>
+    <div class="bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-xs text-red-700 mb-5">
+      This will permanently delete the project folder and all its contents from disk. This cannot be undone.
+    </div>
+    <div class="flex items-center gap-3 justify-end">
+      <button id="btn-delete-cancel" class="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition">Cancel</button>
+      <button id="btn-delete-confirm"
+        class="px-4 py-2 text-sm bg-red-600 hover:bg-red-700 text-white rounded-lg font-medium transition">
+        Delete permanently
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+let _projects  = [];
+let _selected  = null;
+let _deleteId  = null;
+let _deleteSlug = null; // for orphan delete
+
+const FOLDER_ICONS  = { code:'🐍', notebooks:'📓', data:'🗂️', logs:'📋' };
+const FOLDER_LABELS = { code:'Code', notebooks:'Notebooks', data:'Data', logs:'Logs' };
+const FILE_ICONS    = {
+  py:'🐍', ipynb:'📓', csv:'📊', tsv:'📊', json:'{}', jsonl:'{}',
+  h5:'🔢', hdf5:'🔢', pkl:'🥒', pickle:'🥒', npy:'🔢', npz:'🔢',
+  parquet:'📦', xlsx:'📊', xls:'📊', txt:'📄',
+  zip:'📦', gz:'📦', tar:'📦', bz2:'📦',
+  jpg:'🖼️', jpeg:'🖼️', png:'🖼️', gif:'🖼️', mp4:'🎬',
+};
+
+function fileIcon(name) {
+  return FILE_ICONS[(name.split('.').pop() || '').toLowerCase()] || '📄';
+}
+function fmtSize(b) {
+  if (!b) return '—';
+  if (b < 1024) return b + ' B';
+  if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
+  return (b / 1048576).toFixed(1) + ' MB';
+}
+function fmtDate(iso) {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' });
+}
+function folderPreview(name) {
+  return name.trim().replace(/[<>:"/\\|?*]+/g, '').replace(/\s+/g, '_').replace(/^_+|_+$/, '').slice(0, 80) || 'project';
+}
+
+// ── Load projects ─────────────────────────────────────────────────────────────
+async function loadProjects() {
+  const r = await fetch('/api/projects');
+  if (!r.ok) return;
+  const data = await r.json();
+  _projects = data.projects || [];
+  if (data.hpc_web_dir) {
+    document.getElementById('hpc-web-dir').textContent = data.hpc_web_dir;
+  }
+  renderGrid();
+  if (_selected) {
+    const proj = _projects.find(p => p.id === _selected);
+    if (proj) loadDetail(proj);
+  }
+}
+
+function totalFiles(fc) {
+  if (!fc) return 0;
+  return (fc.code || 0) + (fc.notebooks || 0) + (fc.data || 0) + (fc.logs || 0);
+}
+
+function renderGrid() {
+  const grid = document.getElementById('projects-grid');
+  if (_projects.length === 0) {
+    grid.innerHTML = `
+      <div class="col-span-full flex flex-col items-center justify-center py-20 text-center">
+        <div class="w-16 h-16 rounded-2xl bg-indigo-50 grid place-items-center text-3xl mb-4">📁</div>
+        <div class="font-semibold text-gray-700">No projects yet</div>
+        <div class="text-sm text-gray-400 mt-1">Click <strong>New Project</strong> to get started</div>
+      </div>`;
+    return;
+  }
+  grid.innerHTML = _projects.map(p => {
+    const active    = p.id === _selected;
+    const isOrphan  = p.status === 'orphan';
+    const isMissing = p.status === 'missing';
+    const fc        = p.file_counts || {};
+    const total     = totalFiles(fc);
+
+    let statusBadge = '';
+    if (isOrphan)  statusBadge = '<span class="text-xs bg-amber-100 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-full">Unregistered</span>';
+    if (isMissing) statusBadge = '<span class="text-xs bg-red-100 text-red-600 border border-red-200 px-2 py-0.5 rounded-full">Folder missing</span>';
+
+    return `
+      <div onclick="selectProject(${JSON.stringify(p)})"
+           class="bg-white rounded-xl border ${active ? 'border-indigo-400 ring-2 ring-indigo-100' : isMissing ? 'border-red-200' : isOrphan ? 'border-amber-200' : 'border-gray-200'}
+                  p-5 shadow-sm hover:shadow-md hover:border-indigo-300 transition cursor-pointer">
+        <div class="flex items-start justify-between mb-3">
+          <div class="w-11 h-11 rounded-xl ${isOrphan ? 'bg-amber-50' : 'bg-indigo-50'} grid place-items-center text-2xl">📁</div>
+          <div class="flex flex-col items-end gap-1">
+            ${statusBadge}
+            <span class="text-xs text-gray-400">${fmtDate(p.created_at)}</span>
+          </div>
+        </div>
+        <div class="font-semibold text-gray-900 mb-1 truncate">${p.name}</div>
+        ${p.description ? `<div class="text-xs text-gray-400 mb-3 line-clamp-2">${p.description}</div>` : '<div class="mb-3"></div>'}
+
+        <!-- File count chips -->
+        <div class="flex flex-wrap gap-1.5 mb-2">
+          ${fc.code      > 0 ? `<span class="text-xs bg-green-50 text-green-700 px-2 py-0.5 rounded-full border border-green-200">🐍 ${fc.code}</span>` : ''}
+          ${fc.notebooks > 0 ? `<span class="text-xs bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full border border-indigo-200">📓 ${fc.notebooks}</span>` : ''}
+          ${fc.data      > 0 ? `<span class="text-xs bg-orange-50 text-orange-700 px-2 py-0.5 rounded-full border border-orange-200">🗂️ ${fc.data}</span>` : ''}
+          ${fc.logs      > 0 ? `<span class="text-xs bg-gray-50 text-gray-500 px-2 py-0.5 rounded-full border border-gray-200">📋 ${fc.logs}</span>` : ''}
+          ${total === 0  ? '<span class="text-xs text-gray-400">No files yet</span>' : ''}
+        </div>
+
+        <div class="mono text-xs text-gray-400">${p.slug}/</div>
+      </div>`;
+  }).join('');
+}
+
+// ── Select / detail ───────────────────────────────────────────────────────────
+function selectProject(p) {
+  if (typeof p === 'string') p = JSON.parse(p);
+  _selected = (p.id !== null && _selected === p.id) ? null : (p.id ?? p.slug);
+  renderGrid();
+  const panel = document.getElementById('project-detail');
+  if (_selected !== null) {
+    panel.classList.remove('hidden');
+    loadDetail(p);
+    setTimeout(() => panel.scrollIntoView({ behavior:'smooth', block:'nearest' }), 50);
+  } else {
+    panel.classList.add('hidden');
+  }
+}
+
+async function loadDetail(proj) {
+  const panel    = document.getElementById('project-detail');
+  const isOrphan = proj.status === 'orphan';
+
+  panel.innerHTML = `
+    <div class="flex items-center justify-between px-5 py-4 border-b border-gray-200 bg-gray-50">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl bg-indigo-100 grid place-items-center text-xl shrink-0">📁</div>
+        <div class="min-w-0">
+          <div class="font-semibold text-gray-900">${proj.name}
+            ${isOrphan ? '<span class="ml-2 text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full border border-amber-200">Unregistered folder</span>' : ''}
+          </div>
+          <div class="text-xs text-gray-400 mono truncate">${proj.path}</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 ml-4 shrink-0">
+        ${isOrphan
+          ? `<button onclick="registerOrphan('${proj.slug}','${proj.name}')"
+               class="flex items-center gap-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-medium px-3 py-1.5 rounded-lg transition">
+               Register Project
+             </button>`
+          : `<button onclick="toggleUpload('${proj.id}')"
+               class="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium px-3 py-1.5 rounded-lg transition">
+               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+               </svg>
+               Upload
+             </button>`
+        }
+        <button onclick="openDeleteModal(${JSON.stringify(proj).replace(/"/g,'&quot;')})"
+          class="text-xs font-medium px-3 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 transition">
+          Delete
+        </button>
+      </div>
+    </div>
+
+    ${!isOrphan ? `
+    <!-- Upload zone -->
+    <div id="upload-zone-${proj.id}" class="hidden border-b border-gray-200 bg-gray-50 p-5">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+
+        <!-- Upload files -->
+        <div id="drop-files-${proj.id}"
+             class="border-2 border-dashed border-indigo-300 rounded-xl p-5 text-center bg-white
+                    hover:border-indigo-400 hover:bg-indigo-50/30 transition cursor-pointer"
+             onclick="document.getElementById('file-input-${proj.id}').click()"
+             ondragover="event.preventDefault();this.classList.add('border-indigo-500','bg-indigo-50')"
+             ondragleave="this.classList.remove('border-indigo-500','bg-indigo-50')"
+             ondrop="handleDrop(event,${proj.id},false)">
+          <div class="text-3xl mb-1">📄</div>
+          <div class="text-sm font-semibold text-gray-700">Upload Files</div>
+          <div class="text-xs text-gray-400 mt-1">
+            <span class="bg-green-100 text-green-700 px-1.5 rounded">.py</span>
+            <span class="bg-indigo-100 text-indigo-700 px-1.5 rounded">.ipynb→.py</span>
+            <span class="bg-orange-100 text-orange-700 px-1.5 rounded">.csv .h5…</span>
+            <span class="bg-gray-100 text-gray-600 px-1.5 rounded">.zip</span>
+          </div>
+          <input id="file-input-${proj.id}" type="file" multiple class="hidden"
+            accept=".py,.ipynb,.csv,.tsv,.json,.jsonl,.h5,.hdf5,.pkl,.pickle,.npy,.npz,.parquet,.xlsx,.xls,.txt,.zip,.tar,.gz,.jpg,.jpeg,.png"
+            onchange="uploadFiles(${proj.id},this.files,[])" />
+        </div>
+
+        <!-- Upload folder -->
+        <div id="drop-folder-${proj.id}"
+             class="border-2 border-dashed border-violet-300 rounded-xl p-5 text-center bg-white
+                    hover:border-violet-400 hover:bg-violet-50/30 transition cursor-pointer"
+             onclick="document.getElementById('folder-input-${proj.id}').click()"
+             ondragover="event.preventDefault();this.classList.add('border-violet-500','bg-violet-50')"
+             ondragleave="this.classList.remove('border-violet-500','bg-violet-50')"
+             ondrop="handleDrop(event,${proj.id},true)">
+          <div class="text-3xl mb-1">📂</div>
+          <div class="text-sm font-semibold text-gray-700">Upload Folder</div>
+          <div class="text-xs text-gray-400 mt-1">Select an entire folder — structure is preserved</div>
+          <input id="folder-input-${proj.id}" type="file" multiple class="hidden" webkitdirectory
+            onchange="handleFolderInput(${proj.id},this)" />
+        </div>
+      </div>
+      <div id="upload-progress-${proj.id}" class="space-y-1.5"></div>
+    </div>` : ''}
+
+    <!-- File tree -->
+    <div id="file-tree-${proj.id ?? proj.slug}" class="p-5">
+      <div class="text-sm text-gray-400">Loading files…</div>
+    </div>`;
+
+  const treeId = proj.id ?? proj.slug;
+  const url    = proj.id
+    ? `/api/projects/${proj.id}/files`
+    : `/api/projects/orphan/${proj.slug}/files`;
+  loadFileTree(treeId, url);
+}
+
+// ── File tree ─────────────────────────────────────────────────────────────────
+async function loadFileTree(id, url) {
+  const r = await fetch(url);
+  if (!r.ok) return;
+  const { tree } = await r.json();
+  const host = document.getElementById('file-tree-' + id);
+  if (!host) return;
+
+  const totalFiles = Object.values(tree).reduce((s, a) => s + a.length, 0);
+  if (totalFiles === 0) {
+    host.innerHTML = `
+      <div class="flex flex-col items-center justify-center py-10 text-center">
+        <div class="text-3xl mb-2">📂</div>
+        <div class="text-sm text-gray-500 font-medium">No files yet</div>
+        <div class="text-xs text-gray-400 mt-1">Upload files or a folder to get started</div>
+      </div>`;
+    return;
+  }
+
+  host.innerHTML = `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    ${Object.entries(tree).map(([folder, files]) => {
+      const hasNested = files.some(f => f.relPath && f.relPath.includes('/'));
+      return `
+        <div class="border border-gray-200 rounded-xl overflow-hidden">
+          <div class="flex items-center gap-2 px-4 py-3 bg-gray-50 border-b border-gray-200">
+            <span class="text-lg">${FOLDER_ICONS[folder] || '📁'}</span>
+            <span class="font-semibold text-gray-700 text-sm">${FOLDER_LABELS[folder] || folder}</span>
+            <span class="ml-auto text-xs text-gray-400 bg-white border border-gray-200 px-2 py-0.5 rounded-full">${files.length}</span>
+          </div>
+          <div class="divide-y divide-gray-50 max-h-64 overflow-y-auto scrollbar-thin">
+            ${files.length === 0
+              ? '<div class="px-4 py-3 text-xs text-gray-400 italic">Empty</div>'
+              : files.map(f => `
+                <div class="flex items-center gap-2 px-4 py-2 hover:bg-gray-50 group" title="${f.relPath || f.name}">
+                  <span class="text-sm shrink-0">${fileIcon(f.name)}</span>
+                  <div class="min-w-0 flex-1">
+                    <div class="text-xs font-medium text-gray-700 truncate">${f.name}</div>
+                    ${f.relPath && f.relPath.includes('/')
+                      ? `<div class="text-xs text-gray-400 truncate mono">${f.relPath.split('/').slice(0,-1).join('/')}/</div>`
+                      : ''}
+                  </div>
+                  <span class="text-xs text-gray-400 shrink-0 ml-1">${fmtSize(f.size)}</span>
+                </div>`).join('')}
+          </div>
+        </div>`;
+    }).join('')}
+  </div>`;
+}
+
+// ── Upload handlers ───────────────────────────────────────────────────────────
+function toggleUpload(id) {
+  document.getElementById('upload-zone-' + id).classList.toggle('hidden');
+}
+
+function handleDrop(e, id, isFolder) {
+  e.preventDefault();
+  const area = document.getElementById(isFolder ? 'drop-folder-' + id : 'drop-files-' + id);
+  area?.classList.remove('border-indigo-500','bg-indigo-50','border-violet-500','bg-violet-50');
+
+  const items = e.dataTransfer.items;
+  const files = [], paths = [];
+
+  if (isFolder && items) {
+    const entries = [];
+    for (const item of items) {
+      const entry = item.webkitGetAsEntry?.();
+      if (entry) entries.push(entry);
+    }
+    readEntries(entries, '', files, paths).then(() => uploadFiles(id, files, paths));
+  } else {
+    for (const f of e.dataTransfer.files) { files.push(f); paths.push(f.name); }
+    uploadFiles(id, files, paths);
+  }
+}
+
+// Recursively read drag-dropped folder entries
+async function readEntries(entries, prefix, files, paths) {
+  for (const entry of entries) {
+    if (entry.isFile) {
+      const file = await new Promise(res => entry.file(res));
+      files.push(file);
+      paths.push(prefix ? prefix + '/' + entry.name : entry.name);
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      const children = await new Promise(res => reader.readEntries(res));
+      await readEntries(children, prefix ? prefix + '/' + entry.name : entry.name, files, paths);
+    }
+  }
+}
+
+function handleFolderInput(id, input) {
+  const files = Array.from(input.files);
+  const paths = files.map(f => f.webkitRelativePath || f.name);
+  uploadFiles(id, files, paths);
+}
+
+async function uploadFiles(id, fileList, pathList) {
+  if (!fileList || fileList.length === 0) return;
+  const progress = document.getElementById('upload-progress-' + id);
+
+  progress.innerHTML = `
+    <div class="flex items-center gap-2 text-sm text-gray-500 bg-white border border-gray-200 px-3 py-2 rounded-lg">
+      <svg class="w-4 h-4 animate-spin text-indigo-500" fill="none" viewBox="0 0 24 24">
+        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"/>
+      </svg>
+      Uploading ${fileList.length} file${fileList.length !== 1 ? 's' : ''}…
+    </div>`;
+
+  const form = new FormData();
+  const arr  = Array.from(fileList);
+  for (let i = 0; i < arr.length; i++) {
+    form.append('files', arr[i]);
+    form.append('paths', pathList[i] || arr[i].name);
+  }
+
+  try {
+    const r    = await fetch('/api/projects/' + id + '/upload', { method:'POST', body:form });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || 'Upload failed');
+
+    progress.innerHTML = data.files.map(f => {
+      if (f.error) return `
+        <div class="flex items-center gap-2 text-xs text-red-700 bg-red-50 border border-red-200 px-3 py-2 rounded-lg">
+          ✗ ${f.name} — ${f.error}</div>`;
+      const badge = f.converted
+        ? '<span class="bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded ml-1 font-medium">→ .py</span>' : '';
+      return `
+        <div class="flex items-center gap-2 text-xs text-green-700 bg-green-50 border border-green-200 px-3 py-2 rounded-lg">
+          ✓ ${f.name} → <strong>${f.folder}/</strong>${badge}</div>`;
+    }).join('');
+
+    setTimeout(() => { if (progress) progress.innerHTML = ''; }, 6000);
+
+    // Refresh file tree
+    const proj = _projects.find(p => p.id === id);
+    if (proj) loadFileTree(id, `/api/projects/${id}/files`);
+    loadProjects(); // refresh file counts in cards
+  } catch (e) {
+    progress.innerHTML = `<div class="text-xs text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded-lg">✗ ${e.message}</div>`;
+  }
+}
+
+// ── Register orphan ───────────────────────────────────────────────────────────
+async function registerOrphan(slug, name) {
+  const r    = await fetch('/api/projects/register', {
+    method:  'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify({ slug, name }),
+  });
+  const data = await r.json();
+  if (!r.ok) { alert(data.error); return; }
+  _selected = data.project.id;
+  await loadProjects();
+}
+
+// ── Delete ────────────────────────────────────────────────────────────────────
+function openDeleteModal(proj) {
+  if (typeof proj === 'string') proj = JSON.parse(proj);
+  _deleteId   = proj.id;
+  _deleteSlug = proj.slug;
+  document.getElementById('delete-modal-text').textContent = `"${proj.name}" and all its files`;
+  document.getElementById('delete-modal').classList.remove('hidden');
+}
+
+document.getElementById('btn-delete-cancel').addEventListener('click', () => {
+  document.getElementById('delete-modal').classList.add('hidden');
+  _deleteId = _deleteSlug = null;
+});
+
+document.getElementById('btn-delete-confirm').addEventListener('click', async () => {
+  let r;
+  if (_deleteId) {
+    r = await fetch('/api/projects/' + _deleteId, { method:'DELETE' });
+  } else if (_deleteSlug) {
+    // For orphans: register first then delete, OR just delete the folder manually
+    // Best UX: just remove the folder via a dedicated endpoint
+    r = await fetch('/api/projects/register', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ slug: _deleteSlug, name: _deleteSlug }),
+    });
+    if (r.ok) {
+      const d = await r.json();
+      r = await fetch('/api/projects/' + d.project.id, { method:'DELETE' });
+    }
+  }
+  document.getElementById('delete-modal').classList.add('hidden');
+  _selected = _deleteId = _deleteSlug = null;
+  document.getElementById('project-detail').classList.add('hidden');
+  await loadProjects();
+});
+
+// Close modals on backdrop click
+['new-project-modal','delete-modal'].forEach(id => {
+  document.getElementById(id).addEventListener('click', function(e) {
+    if (e.target === this) this.querySelector('button[id$="-cancel"],button[id$="-cancel-modal"]')?.click();
+  });
+});
+
+// ── Create project modal ──────────────────────────────────────────────────────
+document.getElementById('btn-new-project').addEventListener('click', () => {
+  document.getElementById('new-project-modal').classList.remove('hidden');
+  document.getElementById('new-project-name').focus();
+});
+document.getElementById('new-project-name').addEventListener('input', function() {
+  document.getElementById('folder-preview').textContent = folderPreview(this.value) || 'project_name';
+});
+document.getElementById('btn-cancel-modal').addEventListener('click', () => {
+  document.getElementById('new-project-modal').classList.add('hidden');
+  document.getElementById('new-project-error').classList.add('hidden');
+  document.getElementById('new-project-name').value = '';
+  document.getElementById('new-project-desc').value = '';
+  document.getElementById('folder-preview').textContent = 'project_name';
+});
+document.getElementById('new-project-name').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('btn-create-project').click();
+});
+
+document.getElementById('btn-create-project').addEventListener('click', async () => {
+  const name  = document.getElementById('new-project-name').value.trim();
+  const desc  = document.getElementById('new-project-desc').value.trim();
+  const errEl = document.getElementById('new-project-error');
+  errEl.classList.add('hidden');
+  if (!name) { errEl.textContent = 'Please enter a project name.'; errEl.classList.remove('hidden'); return; }
+
+  const btn = document.getElementById('btn-create-project');
+  btn.disabled = true; btn.textContent = 'Creating…';
+  try {
+    const r    = await fetch('/api/projects', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ name, description: desc || undefined }),
+    });
+    const data = await r.json();
+    if (!r.ok) { errEl.textContent = data.error; errEl.classList.remove('hidden'); return; }
+    document.getElementById('btn-cancel-modal').click();
+    await loadProjects();
+    const proj = _projects.find(p => p.id === data.project.id);
+    if (proj) selectProject(proj);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Create Project';
+  }
+});
+
+loadProjects();
+</script>

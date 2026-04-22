@@ -1,0 +1,10 @@
+node_modules/
+.env
+db/*.sqlite
+db/*.sqlite-journal
+server.log
+*.log
+.DS_Store
+uploads-tmp/
+.vscode/
+.idea/

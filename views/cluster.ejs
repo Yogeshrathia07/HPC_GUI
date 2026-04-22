@@ -1,0 +1,127 @@
+<div class="space-y-6">
+  <div>
+    <h1 class="text-2xl font-semibold">Cluster</h1>
+    <p class="text-slate-400 text-sm mt-1">Live view of all nodes and the shared PBS queue</p>
+  </div>
+
+  <div id="nodes-host" class="space-y-4">
+    <div class="text-slate-500 text-sm">Loading nodes…</div>
+  </div>
+
+  <div class="bg-ink-800 border border-ink-600 rounded-xl overflow-hidden">
+    <div class="px-5 py-3 border-b border-ink-600 flex items-center justify-between">
+      <h2 class="font-semibold">Full queue <span class="text-slate-500 text-sm font-normal">(qstat -a)</span></h2>
+      <span class="text-xs text-slate-500" id="queue-count">—</span>
+    </div>
+    <div class="overflow-auto max-h-[500px]">
+      <table class="w-full text-sm">
+        <thead class="bg-ink-700/60 sticky top-0 text-left text-xs uppercase tracking-wide text-slate-300">
+          <tr>
+            <th class="px-4 py-2">Job ID</th>
+            <th class="px-4 py-2">User</th>
+            <th class="px-4 py-2">Queue</th>
+            <th class="px-4 py-2">Name</th>
+            <th class="px-4 py-2">NDS</th>
+            <th class="px-4 py-2">TSK</th>
+            <th class="px-4 py-2">Memory</th>
+            <th class="px-4 py-2">Status</th>
+            <th class="px-4 py-2">Elapsed</th>
+          </tr>
+        </thead>
+        <tbody id="queue-tbody" class="divide-y divide-ink-700 mono text-xs"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+async function loadNodes() {
+  const r = await fetch('/api/cluster/nodes');
+  const { nodes } = await r.json();
+  const host = document.getElementById('nodes-host');
+  if (!nodes || nodes.length === 0) {
+    host.innerHTML = '<div class="text-slate-500 text-sm">No nodes reported.</div>';
+    return;
+  }
+  host.innerHTML = nodes.map(n => {
+    const cpuPct = n.ncpus_avail ? Math.round(100 * n.ncpus_assigned / n.ncpus_avail) : 0;
+    const gpuPct = n.ngpus_avail ? Math.round(100 * n.ngpus_assigned / n.ngpus_avail) : 0;
+    const stateColor = n.state.includes('free') ? 'text-green-400' :
+                       n.state.includes('busy') || n.state.includes('job') ? 'text-yellow-400' :
+                       n.state.includes('down') || n.state.includes('offline') ? 'text-red-400' : 'text-slate-300';
+    return `
+    <div class="bg-ink-800 border border-ink-600 rounded-xl p-5">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <div class="font-semibold text-lg mono">${n.name}</div>
+          <div class="text-xs ${stateColor}">state: ${n.state}</div>
+        </div>
+        <div class="text-right text-xs text-slate-400">
+          ${n.jobs.length} job(s) on node
+        </div>
+      </div>
+
+      <div class="grid sm:grid-cols-2 gap-4 mb-4">
+        <div>
+          <div class="flex justify-between text-xs text-slate-400 mb-1">
+            <span>CPUs</span><span class="mono">${n.ncpus_assigned}/${n.ncpus_avail}</span>
+          </div>
+          <div class="h-2 bg-ink-900 rounded overflow-hidden">
+            <div class="h-full bg-indigo-500" style="width:${cpuPct}%"></div>
+          </div>
+        </div>
+        <div>
+          <div class="flex justify-between text-xs text-slate-400 mb-1">
+            <span>GPUs</span><span class="mono">${n.ngpus_assigned}/${n.ngpus_avail}</span>
+          </div>
+          <div class="h-2 bg-ink-900 rounded overflow-hidden">
+            <div class="h-full bg-emerald-500" style="width:${gpuPct}%"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-1.5">
+        ${Array.from({ length: n.ngpus_avail || 0 }, (_, i) => {
+          const inUse = i < (n.ngpus_assigned || 0);
+          return `<div class="w-10 h-10 rounded grid place-items-center text-xs font-mono border ${inUse ? 'bg-red-500/20 border-red-500/60 text-red-300' : 'bg-green-500/15 border-green-500/60 text-green-300'}">${i}</div>`;
+        }).join('')}
+      </div>
+
+      <div class="mt-3 text-xs text-slate-400">
+        Memory: <span class="mono">${n.mem_assigned || '—'}</span> / <span class="mono">${n.mem_avail || '—'}</span>
+        ${n.jobs.length ? `<div class="mt-1">Running: <span class="mono">${n.jobs.join(', ')}</span></div>` : ''}
+      </div>
+    </div>
+    `;
+  }).join('');
+}
+
+async function loadQueue() {
+  const r = await fetch('/api/cluster/queue');
+  const { jobs } = await r.json();
+  const tb = document.getElementById('queue-tbody');
+  document.getElementById('queue-count').textContent = `${(jobs || []).length} entries`;
+  if (!jobs || jobs.length === 0) {
+    tb.innerHTML = '<tr><td colspan="9" class="px-4 py-6 text-center text-slate-500">Queue is empty.</td></tr>';
+    return;
+  }
+  const me = <%- JSON.stringify(user.hpc_username) %>;
+  tb.innerHTML = jobs.map(j => `
+    <tr class="hover:bg-ink-700/40 ${j.user === me ? 'bg-accent/5' : ''}">
+      <td class="px-4 py-2">${j.pbs_job_id}</td>
+      <td class="px-4 py-2 ${j.user === me ? 'text-accent-soft font-semibold' : ''}">${j.user}</td>
+      <td class="px-4 py-2 text-slate-400">${j.queue}</td>
+      <td class="px-4 py-2">${j.name}</td>
+      <td class="px-4 py-2">${j.nodes}</td>
+      <td class="px-4 py-2">${j.tasks}</td>
+      <td class="px-4 py-2">${j.memory}</td>
+      <td class="px-4 py-2"><span class="text-xs px-2 py-0.5 rounded border status-${j.status}">${j.status}</span></td>
+      <td class="px-4 py-2">${j.elapsed}</td>
+    </tr>
+  `).join('');
+}
+
+async function refresh() { await Promise.all([loadNodes(), loadQueue()]); }
+refresh();
+setInterval(refresh, 5000);
+</script>

@@ -1,0 +1,79 @@
+<div class="space-y-6">
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-semibold">Job History</h1>
+      <p class="text-slate-400 text-sm mt-1">All jobs submitted through HPC Manager, with parsed training metrics</p>
+    </div>
+    <select id="filter-status" class="bg-ink-900 border border-ink-600 rounded-md px-3 py-1.5 text-sm">
+      <option value="">All statuses</option>
+      <option value="R">Running</option>
+      <option value="Q">Queued</option>
+      <option value="C">Completed</option>
+      <option value="F">Failed</option>
+    </select>
+  </div>
+
+  <div class="bg-ink-800 border border-ink-600 rounded-xl overflow-hidden">
+    <div class="overflow-auto">
+      <table class="w-full text-sm">
+        <thead class="bg-ink-700/60 text-left text-xs uppercase tracking-wide text-slate-300">
+          <tr>
+            <th class="px-4 py-3">Job ID</th>
+            <th class="px-4 py-3">Name</th>
+            <th class="px-4 py-3">Queue</th>
+            <th class="px-4 py-3">GPUs</th>
+            <th class="px-4 py-3">Status</th>
+            <th class="px-4 py-3">Submitted</th>
+            <th class="px-4 py-3">Duration</th>
+            <th class="px-4 py-3">Best Acc</th>
+            <th class="px-4 py-3">Best Val</th>
+          </tr>
+        </thead>
+        <tbody id="hist-tbody" class="divide-y divide-ink-700"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+function fmtDuration(sec) {
+  if (!sec) return '—';
+  if (sec < 60) return sec + 's';
+  if (sec < 3600) return Math.floor(sec/60) + 'm ' + (sec%60) + 's';
+  const h = Math.floor(sec/3600), m = Math.floor((sec%3600)/60);
+  return `${h}h ${m}m`;
+}
+function fmtDate(s) {
+  if (!s) return '—';
+  const d = new Date(s);
+  return d.toLocaleString();
+}
+
+async function load() {
+  const status = document.getElementById('filter-status').value;
+  const q = status ? `?status=${status}` : '';
+  const r = await fetch('/api/jobs/history' + q);
+  const { jobs } = await r.json();
+  const tb = document.getElementById('hist-tbody');
+  if (!jobs || jobs.length === 0) {
+    tb.innerHTML = '<tr><td colspan="9" class="px-4 py-6 text-center text-slate-500">No jobs yet.</td></tr>';
+    return;
+  }
+  tb.innerHTML = jobs.map(j => `
+    <tr class="hover:bg-ink-700/40">
+      <td class="px-4 py-3 mono text-xs">${j.pbs_job_id}</td>
+      <td class="px-4 py-3">${j.name}</td>
+      <td class="px-4 py-3 text-slate-400">${j.queue || '—'}</td>
+      <td class="px-4 py-3">${j.gpus ?? '—'}</td>
+      <td class="px-4 py-3"><span class="text-xs px-2 py-0.5 rounded border status-${j.status || 'C'}">${j.status || '—'}</span></td>
+      <td class="px-4 py-3 text-xs text-slate-400">${fmtDate(j.submitted_at)}</td>
+      <td class="px-4 py-3 mono text-xs">${fmtDuration(j.duration_sec)}</td>
+      <td class="px-4 py-3 mono text-xs ${j.best_accuracy ? 'text-green-400' : 'text-slate-500'}">${j.best_accuracy != null ? j.best_accuracy.toFixed(4) : '—'}</td>
+      <td class="px-4 py-3 mono text-xs ${j.best_val_acc ? 'text-green-400' : 'text-slate-500'}">${j.best_val_acc != null ? j.best_val_acc.toFixed(4) : '—'}</td>
+    </tr>
+  `).join('');
+}
+
+document.getElementById('filter-status').addEventListener('change', load);
+load();
+</script>

@@ -1,0 +1,194 @@
+<div class="space-y-6">
+  <div>
+    <h1 class="text-2xl font-semibold">Submit Job</h1>
+    <p class="text-slate-400 text-sm mt-1">Build and submit a PBS job to the cluster</p>
+  </div>
+
+  <div class="grid lg:grid-cols-2 gap-6">
+    <!-- Form -->
+    <div class="bg-ink-800 border border-ink-600 rounded-xl p-5 space-y-4">
+      <h2 class="font-semibold">Job configuration</h2>
+
+      <div>
+        <label class="block text-sm text-slate-300 mb-1">Job name</label>
+        <input id="f-name" placeholder="tumor_effnet_b0"
+               class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2 focus:outline-none focus:border-accent mono" />
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-sm text-slate-300 mb-1">Queue</label>
+          <select id="f-queue" class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2">
+            <option value="gpu" <%= user.default_queue === 'gpu' ? 'selected' : '' %>>gpu</option>
+            <option value="workq" <%= user.default_queue === 'workq' ? 'selected' : '' %>>workq</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-sm text-slate-300 mb-1">GPUs</label>
+          <select id="f-gpus" class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2">
+            <% [0,1,2,4,8].forEach(n => { %>
+              <option value="<%= n %>" <%= user.default_gpus === n ? 'selected' : '' %>><%= n %></option>
+            <% }) %>
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-sm text-slate-300 mb-1">Walltime <span class="text-slate-500">(HH:MM:SS)</span></label>
+        <input id="f-walltime" value="<%= user.default_walltime || '04:00:00' %>"
+               class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2 mono" />
+      </div>
+
+      <div>
+        <label class="block text-sm text-slate-300 mb-1">Base directory <span class="text-slate-500">(absolute)</span></label>
+        <input id="f-basedir" value="<%= user.home_dir %>"
+               class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2 mono" />
+        <p class="text-xs text-slate-500 mt-1">Working directory on the HPC. Logs go to <span class="mono">logs/</span> inside.</p>
+      </div>
+
+      <div>
+        <label class="block text-sm text-slate-300 mb-1">Script path <span class="text-slate-500">(relative to base dir)</span></label>
+        <input id="f-script" placeholder="train.py  or  experiments/tumor.ipynb"
+               class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2 mono" />
+      </div>
+
+      <div>
+        <label class="block text-sm text-slate-300 mb-1">Script type</label>
+        <div class="flex gap-2">
+          <% ['python','notebook','bash'].forEach((t, i) => { %>
+            <label class="flex-1 cursor-pointer">
+              <input type="radio" name="script_type" value="<%= t %>" <%= i === 0 ? 'checked' : '' %> class="hidden peer" />
+              <div class="text-center py-2 rounded border border-ink-600 bg-ink-900 peer-checked:bg-accent peer-checked:border-accent text-sm">
+                <%= t %>
+              </div>
+            </label>
+          <% }) %>
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-sm text-slate-300 mb-1">Virtualenv path <span class="text-slate-500">(optional)</span></label>
+        <input id="f-venv" value="<%= user.venv_path || '' %>" placeholder="/home/you/envs/myenv"
+               class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2 mono" />
+      </div>
+
+      <div class="flex gap-2 pt-2">
+        <button onclick="previewScript()"
+                class="flex-1 bg-ink-700 hover:bg-ink-600 text-white py-2 rounded-md text-sm">
+          Preview PBS script
+        </button>
+        <button onclick="submitJob()"
+                class="flex-1 bg-accent hover:bg-accent-soft text-white py-2 rounded-md text-sm font-medium">
+          Submit job
+        </button>
+      </div>
+    </div>
+
+    <!-- Right column: upload + preview -->
+    <div class="space-y-6">
+      <div class="bg-ink-800 border border-ink-600 rounded-xl p-5">
+        <h2 class="font-semibold mb-3">Upload files</h2>
+        <p class="text-xs text-slate-400 mb-3">Drop scripts, notebooks, or datasets here. They'll be saved to the base directory on the HPC.</p>
+        <div id="dropzone"
+             class="border-2 border-dashed border-ink-600 rounded-lg p-8 text-center cursor-pointer hover:border-accent transition">
+          <div class="text-3xl mb-2">📂</div>
+          <div class="text-sm text-slate-300">Click or drop files here</div>
+          <div class="text-xs text-slate-500 mt-1">.py, .ipynb, .sh, .zip, datasets</div>
+          <input id="file-input" type="file" multiple class="hidden" />
+        </div>
+        <div id="upload-status" class="mt-3 text-xs"></div>
+      </div>
+
+      <div class="bg-ink-800 border border-ink-600 rounded-xl p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="font-semibold">PBS script preview</h2>
+          <button onclick="copyPreview()" class="text-xs text-accent-soft hover:underline">Copy</button>
+        </div>
+        <pre id="preview" class="mono text-xs bg-ink-900/60 rounded p-3 overflow-auto max-h-96 text-slate-200">Click "Preview PBS script" to see what will be submitted.</pre>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+function readForm() {
+  return {
+    name: document.getElementById('f-name').value.trim(),
+    queue: document.getElementById('f-queue').value,
+    gpus: parseInt(document.getElementById('f-gpus').value, 10),
+    walltime: document.getElementById('f-walltime').value.trim(),
+    base_dir: document.getElementById('f-basedir').value.trim(),
+    script_path: document.getElementById('f-script').value.trim(),
+    script_type: document.querySelector('input[name="script_type"]:checked').value,
+    venv_path: document.getElementById('f-venv').value.trim() || null,
+  };
+}
+
+async function previewScript() {
+  const data = readForm();
+  const r = await fetch('/api/jobs/preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+  const j = await r.json();
+  document.getElementById('preview').textContent = r.ok ? j.script : ('Error: ' + (j.error || ''));
+}
+
+async function submitJob() {
+  const data = readForm();
+  if (!data.name || !data.script_path) return alert('Name and script path are required.');
+  if (!confirm(`Submit "${data.name}" to the ${data.queue} queue?`)) return;
+
+  const r = await fetch('/api/jobs/submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+  const j = await r.json();
+  if (!r.ok) return alert('Submit failed: ' + (j.error || 'unknown'));
+  alert(`Submitted! PBS job ID: ${j.pbs_job_id}`);
+  window.location.href = '/jobs';
+}
+
+function copyPreview() {
+  const t = document.getElementById('preview').textContent;
+  navigator.clipboard.writeText(t).then(() => {
+    const s = document.createElement('span');
+    s.textContent = ' copied!';
+    s.className = 'text-xs text-green-400 ml-2';
+    document.querySelector('[onclick="copyPreview()"]').after(s);
+    setTimeout(() => s.remove(), 1500);
+  });
+}
+
+// Drag-and-drop upload
+const dz = document.getElementById('dropzone');
+const fi = document.getElementById('file-input');
+dz.addEventListener('click', () => fi.click());
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('border-accent'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('border-accent'));
+dz.addEventListener('drop', e => {
+  e.preventDefault(); dz.classList.remove('border-accent');
+  uploadFiles(e.dataTransfer.files);
+});
+fi.addEventListener('change', () => uploadFiles(fi.files));
+
+async function uploadFiles(files) {
+  if (!files || files.length === 0) return;
+  const status = document.getElementById('upload-status');
+  status.innerHTML = `<span class="text-slate-300">Uploading ${files.length} file(s)…</span>`;
+  const fd = new FormData();
+  for (const f of files) fd.append('files', f);
+
+  const basedir = document.getElementById('f-basedir').value.trim();
+  const home = <%- JSON.stringify(user.home_dir) %>;
+  let rel = '.';
+  if (basedir.startsWith(home)) rel = basedir.slice(home.length).replace(/^\/+/, '') || '.';
+
+  const r = await fetch('/api/files/upload?path=' + encodeURIComponent(rel), { method: 'POST', body: fd });
+  const j = await r.json();
+  if (!r.ok) return status.innerHTML = `<span class="text-red-400">Upload failed: ${j.error || ''}</span>`;
+  status.innerHTML = `<span class="text-green-400">✓ Uploaded ${j.files.length} file(s) to ${rel}/</span>`;
+}
+</script>

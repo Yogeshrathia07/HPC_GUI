@@ -1,0 +1,304 @@
+<div class="space-y-5">
+
+  <!-- Greeting row -->
+  <div class="flex items-center justify-between">
+    <div>
+      <p class="text-sm text-gray-500">Hi <span class="font-medium text-gray-800"><%= user.display_name || user.username %></span>,</p>
+      <h1 class="text-2xl font-bold text-gray-900" id="greeting-text">Good morning!</h1>
+    </div>
+    <div class="flex items-center gap-3 flex-wrap justify-end">
+      <div id="alert-bar" class="hidden items-center gap-2 text-sm text-orange-700 bg-orange-50 px-3 py-1.5 rounded-lg border border-orange-200">
+        <span class="w-2 h-2 rounded-full bg-orange-500 animate-pulse shrink-0"></span>
+        <span id="alert-text"></span>
+        <a href="/jobs" class="underline font-medium whitespace-nowrap">check here ↗</a>
+      </div>
+      <a href="/submit"
+         class="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition shadow-sm whitespace-nowrap">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+        </svg>
+        Submit new job
+      </a>
+    </div>
+  </div>
+
+  <!-- 4 stat cards -->
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <% const statCards = [
+      { id:'my_running',  label:'My Running',   color:'text-green-600',  bg:'bg-green-50',  icon:'M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143z' },
+      { id:'my_queued',   label:'My Queued',    color:'text-amber-600',  bg:'bg-amber-50',  icon:'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z' },
+      { id:'free_gpus',   label:'Free GPUs',    color:'text-indigo-600', bg:'bg-indigo-50', icon:'M9 3H5a2 2 0 00-2 2v4m6-6h10a2 2 0 012 2v4M9 3v10m0 0h10m-10 0H5m10 0v6m0 0h4m-4 0H9' },
+      { id:'my_projects', label:'Projects',     color:'text-violet-600', bg:'bg-violet-50', icon:'M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z' },
+    ]; %>
+    <% statCards.forEach(c => { %>
+      <div class="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-xs font-medium text-gray-500"><%= c.label %></span>
+          <div class="w-8 h-8 rounded-lg <%= c.bg %> grid place-items-center">
+            <svg class="w-4 h-4 <%= c.color %>" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="<%= c.icon %>"/>
+            </svg>
+          </div>
+        </div>
+        <div class="text-3xl font-bold <%= c.color %>" id="stat-<%= c.id %>">—</div>
+      </div>
+    <% }) %>
+  </div>
+
+  <!-- Middle row: analytics chart + recent projects -->
+  <div class="grid grid-cols-12 gap-5">
+
+    <!-- Job Analytics -->
+    <div class="col-span-12 lg:col-span-7 bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
+      <div class="flex items-center justify-between mb-4">
+        <div class="flex items-center gap-2">
+          <svg class="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+          </svg>
+          <h2 class="font-semibold text-gray-900">Job Analytics</h2>
+        </div>
+        <span class="text-xs text-gray-400 bg-gray-50 border border-gray-200 px-2.5 py-1 rounded-lg">Last 7 days</span>
+      </div>
+      <canvas id="jobs-chart" height="120"></canvas>
+    </div>
+
+    <!-- Recent Projects -->
+    <div class="col-span-12 lg:col-span-5 bg-white rounded-xl border border-gray-200 p-5 shadow-sm flex flex-col">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="font-semibold text-gray-900">Recent Projects</h2>
+        <a href="/projects" class="text-sm text-indigo-600 font-medium hover:underline">View all →</a>
+      </div>
+      <div id="recent-projects" class="flex-1 space-y-2">
+        <div class="text-sm text-gray-400">Loading…</div>
+      </div>
+      <a href="/projects"
+         class="mt-4 flex items-center justify-center gap-1.5 border border-dashed border-indigo-300 text-indigo-600 text-sm font-medium
+                py-2 rounded-lg hover:bg-indigo-50 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+        </svg>
+        New Project
+      </a>
+    </div>
+
+  </div>
+
+  <!-- Active Jobs table -->
+  <div class="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="font-semibold text-gray-900">Active Jobs</h2>
+      <a href="/jobs" class="text-sm text-indigo-600 font-medium hover:underline">View all →</a>
+    </div>
+    <div class="flex items-center gap-2 mb-4">
+      <div class="flex-1 relative">
+        <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+        </svg>
+        <input id="job-search" type="text" placeholder="Search jobs…"
+          class="w-full pl-9 pr-3 py-1.5 text-sm border border-gray-200 rounded-lg bg-gray-50 text-gray-800
+                 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-transparent" />
+      </div>
+      <div class="flex items-center gap-1">
+        <button class="p-1.5 border border-gray-200 rounded-lg text-gray-500 hover:bg-gray-50">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+        </button>
+        <button class="p-1.5 border border-gray-200 rounded-lg text-gray-500 hover:bg-gray-50">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="border-b border-gray-100">
+            <th class="text-left pb-3 text-xs font-semibold text-gray-400 uppercase tracking-wide pr-4">Job ID</th>
+            <th class="text-left pb-3 text-xs font-semibold text-gray-400 uppercase tracking-wide pr-4">Name</th>
+            <th class="text-left pb-3 text-xs font-semibold text-gray-400 uppercase tracking-wide pr-4">Queue</th>
+            <th class="text-left pb-3 text-xs font-semibold text-gray-400 uppercase tracking-wide pr-4">Submitted</th>
+            <th class="text-left pb-3 text-xs font-semibold text-gray-400 uppercase tracking-wide pr-4">Runtime</th>
+            <th class="text-left pb-3 text-xs font-semibold text-gray-400 uppercase tracking-wide">Status</th>
+          </tr>
+        </thead>
+        <tbody id="jobs-table-body">
+          <tr><td colspan="6" class="py-8 text-center text-gray-400 text-sm">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<script>
+// ── Greeting ──────────────────────────────────────────────────────────────────
+const h = new Date().getHours();
+document.getElementById('greeting-text').textContent =
+  h < 12 ? 'Good morning!' : h < 18 ? 'Good afternoon!' : 'Good evening!';
+
+// ── Chart ─────────────────────────────────────────────────────────────────────
+let jobsChart = null;
+function buildChart(labels, data) {
+  const ctx = document.getElementById('jobs-chart');
+  if (!ctx) return;
+  if (jobsChart) jobsChart.destroy();
+  const max = Math.max(...data, 0);
+  jobsChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        data,
+        backgroundColor: data.map(v => v > 0 && v === max ? '#4f46e5' : '#e0e7ff'),
+        borderRadius: 6,
+        borderSkipped: false,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: true,
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => c.raw + ' jobs' } } },
+      scales: {
+        x: { grid: { display: false }, ticks: { color: '#9ca3af', font: { size: 11 } } },
+        y: { grid: { color: '#f3f4f6' }, ticks: { color: '#9ca3af', font: { size: 11 }, precision: 0, stepSize: 1 }, beginAtZero: true },
+      },
+    },
+  });
+}
+
+async function loadChart() {
+  let histJobs = [];
+  try {
+    const r = await fetch('/api/jobs/history?limit=500');
+    if (r.ok) ({ jobs: histJobs = [] } = await r.json());
+  } catch {}
+
+  const labels = [], counts = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    labels.push(d.toLocaleDateString('en-US', { weekday: 'short' }));
+    const ds = d.toISOString().split('T')[0];
+    counts.push(histJobs.filter(j => j.submitted_at && j.submitted_at.startsWith(ds)).length);
+  }
+  buildChart(labels, counts);
+}
+
+// ── Summary stats ─────────────────────────────────────────────────────────────
+async function loadSummary() {
+  const r = await fetch('/api/cluster/summary');
+  if (!r.ok) return;
+  const j = await r.json();
+  document.getElementById('stat-my_running').textContent = j.my_running ?? 0;
+  document.getElementById('stat-my_queued').textContent  = j.my_queued  ?? 0;
+  document.getElementById('stat-free_gpus').textContent  = j.free_gpus  ?? 0;
+
+  const active = (j.my_running || 0) + (j.my_queued || 0);
+  if (active > 0) {
+    document.getElementById('alert-text').textContent = active + ' job' + (active > 1 ? 's' : '') + ' active';
+    const bar = document.getElementById('alert-bar');
+    bar.classList.remove('hidden');
+    bar.classList.add('flex');
+  }
+}
+
+// ── Recent Projects ───────────────────────────────────────────────────────────
+async function loadRecentProjects() {
+  const r = await fetch('/api/projects');
+  if (!r.ok) return;
+  const { projects } = await r.json();
+  document.getElementById('stat-my_projects').textContent = projects.length;
+
+  const host = document.getElementById('recent-projects');
+  if (projects.length === 0) {
+    host.innerHTML = `
+      <div class="flex flex-col items-center justify-center py-6 text-center">
+        <div class="text-2xl mb-1">📁</div>
+        <div class="text-sm text-gray-400">No projects yet</div>
+      </div>`;
+    return;
+  }
+  host.innerHTML = projects.slice(0, 4).map(p => `
+    <a href="/projects" onclick="sessionStorage.setItem('openProject','${p.id}')"
+       class="flex items-center gap-3 p-3 rounded-lg border border-gray-200 hover:border-indigo-300 hover:bg-indigo-50/30 transition">
+      <div class="w-9 h-9 rounded-lg bg-indigo-50 grid place-items-center text-lg shrink-0">📁</div>
+      <div class="min-w-0 flex-1">
+        <div class="text-sm font-medium text-gray-900 truncate">${p.name}</div>
+        <div class="text-xs text-gray-400 mono truncate">${p.slug}</div>
+      </div>
+      <svg class="w-4 h-4 text-gray-300 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+      </svg>
+    </a>`).join('');
+}
+
+// ── Jobs table ────────────────────────────────────────────────────────────────
+const STATUS_LABELS = { R:'Running', Q:'Queued', C:'Completed', F:'Failed', E:'Exiting', H:'Held' };
+const STATUS_COLORS = {
+  R: 'bg-green-50 text-green-700 border-green-200',
+  Q: 'bg-amber-50 text-amber-700 border-amber-200',
+  C: 'bg-gray-50 text-gray-500 border-gray-200',
+  F: 'bg-red-50 text-red-700 border-red-200',
+  E: 'bg-blue-50 text-blue-700 border-blue-200',
+  H: 'bg-orange-50 text-orange-700 border-orange-200',
+};
+
+let _allJobs = [];
+async function loadJobs() {
+  const r = await fetch('/api/jobs');
+  if (!r.ok) return;
+  ({ jobs: _allJobs = [] } = await r.json());
+  renderJobs();
+}
+
+function renderJobs() {
+  const q    = (document.getElementById('job-search')?.value || '').toLowerCase();
+  const list = q ? _allJobs.filter(j => (j.name || '').toLowerCase().includes(q) || j.pbs_job_id.includes(q)) : _allJobs;
+  const tbody = document.getElementById('jobs-table-body');
+
+  if (list.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6" class="py-10 text-center text-gray-400 text-sm">
+      ${_allJobs.length === 0
+        ? 'No jobs. <a href="/submit" class="text-indigo-600 hover:underline">Submit one →</a>'
+        : 'No matching jobs.'}
+    </td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = list.slice(0, 8).map(j => {
+    const sc  = STATUS_COLORS[j.status] || STATUS_COLORS.C;
+    const lbl = STATUS_LABELS[j.status] || j.status;
+    const dot = j.status === 'R'
+      ? '<span class="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse inline-block mr-1"></span>' : '';
+    const sub = j.db?.submitted_at
+      ? new Date(j.db.submitted_at).toLocaleDateString('en-GB', { day:'2-digit', month:'2-digit' }) : '—';
+    return `
+      <tr class="border-b border-gray-50 hover:bg-indigo-50/20 transition cursor-pointer"
+          onclick="location.href='/jobs#${j.pbs_job_id}'">
+        <td class="py-3 pr-4 mono text-xs text-gray-500">#${j.pbs_job_id}</td>
+        <td class="py-3 pr-4 font-medium text-gray-900">${j.name || '—'}</td>
+        <td class="py-3 pr-4 text-gray-500">${j.queue || '—'}</td>
+        <td class="py-3 pr-4 text-gray-500">${sub}</td>
+        <td class="py-3 pr-4 text-gray-500">${j.elapsed || '—'}</td>
+        <td class="py-3">
+          <span class="inline-flex items-center text-xs px-2.5 py-0.5 rounded-full border font-medium ${sc}">
+            ${dot}${lbl}
+          </span>
+        </td>
+      </tr>`;
+  }).join('');
+}
+
+// ── Refresh ───────────────────────────────────────────────────────────────────
+async function refreshAll() {
+  await Promise.all([loadSummary(), loadJobs(), loadRecentProjects()]);
+}
+
+refreshAll();
+loadChart();
+setInterval(refreshAll, 10000);
+
+document.getElementById('job-search')?.addEventListener('input', renderJobs);
+window.__SOCKET__?.on('job:statusChange', refreshAll);
+</script>

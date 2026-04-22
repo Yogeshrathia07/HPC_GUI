@@ -1,0 +1,161 @@
+<div class="space-y-6">
+  <div>
+    <h1 class="text-2xl font-semibold">File Browser</h1>
+    <p class="text-slate-400 text-sm mt-1">Scoped to <span class="mono"><%= user.home_dir %></span></p>
+  </div>
+
+  <div class="bg-ink-800 border border-ink-600 rounded-xl p-4">
+    <div class="flex flex-wrap items-center gap-2 mb-4">
+      <button onclick="navigate('.')" class="px-2 py-1 rounded bg-ink-700 hover:bg-ink-600 text-xs">🏠 Home</button>
+      <div id="breadcrumb" class="mono text-sm text-slate-300 flex items-center gap-1 flex-wrap"></div>
+      <div class="ml-auto flex gap-2">
+        <button onclick="mkdirPrompt()" class="px-3 py-1 rounded bg-ink-700 hover:bg-ink-600 text-xs">+ Folder</button>
+        <button onclick="document.getElementById('file-upload').click()" class="px-3 py-1 rounded bg-accent hover:bg-accent-soft text-xs">↑ Upload</button>
+        <input id="file-upload" type="file" multiple class="hidden" />
+      </div>
+    </div>
+
+    <div id="file-list" class="divide-y divide-ink-700">
+      <div class="text-slate-500 text-sm p-4">Loading…</div>
+    </div>
+  </div>
+
+  <!-- Preview modal -->
+  <div id="preview-modal" class="hidden fixed inset-0 bg-black/70 z-50 p-4">
+    <div class="bg-ink-800 border border-ink-600 rounded-xl max-w-4xl w-full mx-auto h-full flex flex-col">
+      <div class="px-4 py-3 border-b border-ink-600 flex items-center justify-between">
+        <div class="mono text-sm" id="preview-title">—</div>
+        <button onclick="closePreview()" class="text-slate-300 hover:text-white px-2">✕</button>
+      </div>
+      <div id="preview-body" class="flex-1 overflow-auto p-4 bg-ink-900/60"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let currentPath = '.';
+
+function fmtSize(b) {
+  if (b < 1024) return b + ' B';
+  if (b < 1024*1024) return (b/1024).toFixed(1) + ' KB';
+  if (b < 1024*1024*1024) return (b/1024/1024).toFixed(1) + ' MB';
+  return (b/1024/1024/1024).toFixed(2) + ' GB';
+}
+function iconFor(name, type) {
+  if (type === 'dir') return '📁';
+  const ext = name.split('.').pop().toLowerCase();
+  return ({ py:'🐍', ipynb:'📓', sh:'📜', md:'📝', txt:'📄', log:'📋',
+            png:'🖼️', jpg:'🖼️', jpeg:'🖼️', gif:'🖼️', pdf:'📕',
+            zip:'📦', tar:'📦', gz:'📦', json:'📋', csv:'📊' })[ext] || '📄';
+}
+
+async function navigate(relPath) {
+  currentPath = relPath || '.';
+  const r = await fetch('/api/files/list?path=' + encodeURIComponent(currentPath));
+  const j = await r.json();
+  if (!r.ok) return alert(j.error);
+
+  // Breadcrumbs
+  const bc = document.getElementById('breadcrumb');
+  if (currentPath === '.' || !currentPath) bc.innerHTML = '<span class="text-slate-500">/</span>';
+  else {
+    const parts = currentPath.split('/').filter(Boolean);
+    let cum = '';
+    bc.innerHTML = '<span class="text-slate-500">/</span>' + parts.map((p, i) => {
+      cum = cum ? cum + '/' + p : p;
+      const isLast = i === parts.length - 1;
+      return `<a href="#" onclick="navigate('${cum}')" class="${isLast ? 'text-white' : 'text-accent-soft hover:underline'}">${p}</a><span class="text-slate-600">/</span>`;
+    }).join('');
+  }
+
+  const list = document.getElementById('file-list');
+  if (j.entries.length === 0) {
+    list.innerHTML = '<div class="text-slate-500 text-sm p-4">Empty folder.</div>';
+    return;
+  }
+  let rows = '';
+  if (currentPath !== '.' && currentPath !== '') {
+    const parent = currentPath.split('/').slice(0, -1).join('/') || '.';
+    rows += `<a href="#" onclick="navigate('${parent}')" class="flex items-center gap-3 p-3 hover:bg-ink-700/40">
+      <span class="text-xl">↩</span>
+      <span class="text-slate-400">..</span>
+    </a>`;
+  }
+  rows += j.entries.map(e => `
+    <div class="flex items-center gap-3 p-3 hover:bg-ink-700/40">
+      ${e.type === 'dir'
+        ? `<a href="#" onclick="navigate('${e.rel_path}')" class="flex items-center gap-3 flex-1">
+             <span class="text-xl">${iconFor(e.name, e.type)}</span>
+             <span>${e.name}</span>
+           </a>`
+        : `<a href="#" onclick="previewFile('${e.rel_path}', '${e.name}')" class="flex items-center gap-3 flex-1">
+             <span class="text-xl">${iconFor(e.name, e.type)}</span>
+             <span>${e.name}</span>
+           </a>`}
+      <span class="text-xs text-slate-500 mono w-24 text-right">${e.type === 'dir' ? '—' : fmtSize(e.size)}</span>
+      <div class="flex gap-1">
+        ${e.type === 'file' ? `
+          <a href="/api/files/download?path=${encodeURIComponent(e.rel_path)}"
+             class="text-xs px-2 py-1 rounded bg-ink-700 hover:bg-ink-600">↓</a>
+        ` : ''}
+        <button onclick="deleteFile('${e.rel_path}')"
+                class="text-xs px-2 py-1 rounded bg-red-500/20 border border-red-500/40 text-red-300 hover:bg-red-500/30">✕</button>
+      </div>
+    </div>
+  `).join('');
+  list.innerHTML = rows;
+}
+
+async function deleteFile(p) {
+  if (!confirm('Delete ' + p + '?')) return;
+  const r = await fetch('/api/files/delete?path=' + encodeURIComponent(p), { method: 'DELETE' });
+  const j = await r.json();
+  if (!r.ok) return alert(j.error);
+  navigate(currentPath);
+}
+
+async function previewFile(p, name) {
+  const ext = name.split('.').pop().toLowerCase();
+  document.getElementById('preview-title').textContent = p;
+  document.getElementById('preview-modal').classList.remove('hidden');
+  const body = document.getElementById('preview-body');
+
+  if (['png','jpg','jpeg','gif','webp','svg'].includes(ext)) {
+    body.innerHTML = `<img src="/api/files/view?path=${encodeURIComponent(p)}" class="max-w-full mx-auto" />`;
+  } else {
+    const r = await fetch('/api/files/view?path=' + encodeURIComponent(p));
+    if (!r.ok) { body.innerHTML = '<div class="text-slate-500">Cannot preview.</div>'; return; }
+    const t = await r.text();
+    body.innerHTML = `<pre class="mono text-xs whitespace-pre-wrap text-slate-200">${escapeHtml(t)}</pre>`;
+  }
+}
+function closePreview() { document.getElementById('preview-modal').classList.add('hidden'); }
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
+
+async function mkdirPrompt() {
+  const name = prompt('New folder name:');
+  if (!name) return;
+  const full = (currentPath === '.' ? name : currentPath + '/' + name);
+  const r = await fetch('/api/files/mkdir', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path: full }),
+  });
+  const j = await r.json();
+  if (!r.ok) return alert(j.error);
+  navigate(currentPath);
+}
+
+document.getElementById('file-upload').addEventListener('change', async (e) => {
+  const files = e.target.files;
+  if (!files.length) return;
+  const fd = new FormData();
+  for (const f of files) fd.append('files', f);
+  const r = await fetch('/api/files/upload?path=' + encodeURIComponent(currentPath), { method: 'POST', body: fd });
+  const j = await r.json();
+  if (!r.ok) return alert(j.error);
+  navigate(currentPath);
+  e.target.value = '';
+});
+
+navigate('.');
+</script>

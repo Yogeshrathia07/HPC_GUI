@@ -1,0 +1,51 @@
+<div class="space-y-6">
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-semibold">Notifications</h1>
+      <p class="text-slate-400 text-sm mt-1">Job state changes and alerts</p>
+    </div>
+    <button onclick="markAllRead()" class="text-sm px-3 py-1.5 rounded bg-ink-700 hover:bg-ink-600">Mark all read</button>
+  </div>
+
+  <div class="bg-ink-800 border border-ink-600 rounded-xl divide-y divide-ink-700" id="notif-list">
+    <div class="p-6 text-slate-500 text-sm">Loading…</div>
+  </div>
+</div>
+
+<script>
+function iconFor(type) {
+  return { job_started: '🏃', job_completed: '✅', job_failed: '❌', epoch_done: '📈' }[type] || '🔔';
+}
+function colorFor(type) {
+  return { job_started: 'border-indigo-500', job_completed: 'border-green-500', job_failed: 'border-red-500' }[type] || 'border-slate-500';
+}
+function fmtDate(s) { return new Date(s).toLocaleString(); }
+
+async function load() {
+  const r = await fetch('/api/notifications?limit=100');
+  const { notifications } = await r.json();
+  const host = document.getElementById('notif-list');
+  if (!notifications || notifications.length === 0) {
+    host.innerHTML = '<div class="p-6 text-slate-500 text-sm">No notifications yet.</div>';
+    return;
+  }
+  host.innerHTML = notifications.map(n => `
+    <div class="p-4 flex items-start gap-4 border-l-4 ${colorFor(n.type)} ${n.is_read ? 'opacity-60' : ''}">
+      <span class="text-2xl">${iconFor(n.type)}</span>
+      <div class="flex-1">
+        <div class="font-medium">${n.title}</div>
+        <div class="text-sm text-slate-400">${n.message || ''}</div>
+        <div class="text-xs text-slate-500 mt-1">${fmtDate(n.created_at)}</div>
+      </div>
+      ${!n.is_read ? '<span class="w-2 h-2 rounded-full bg-accent-soft mt-2"></span>' : ''}
+    </div>
+  `).join('');
+}
+async function markAllRead() {
+  await fetch('/api/notifications/read', { method: 'PUT' });
+  const badge = document.getElementById('notif-badge');
+  if (badge) { badge.textContent = '0'; badge.classList.add('hidden'); }
+  load();
+}
+load();
+</script>

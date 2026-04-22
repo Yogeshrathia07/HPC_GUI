@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title><%= typeof title !== 'undefined' ? title + ' · ' : '' %>HPC Job Manager</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+          },
+          colors: {
+            ink: {
+              900: '#F0F2F7',
+              800: '#FFFFFF',
+              700: '#F9FAFB',
+              600: '#E5E7EB',
+            },
+            accent: { DEFAULT: '#4f46e5', soft: '#6366f1', light: '#EEF2FF' },
+          },
+        },
+      },
+    };
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', system-ui, sans-serif; }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+
+    /* Remap dark-mode text classes to readable values on light background */
+    .text-slate-100 { color: #111827 !important; }
+    .text-slate-200 { color: #1f2937 !important; }
+    .text-slate-300 { color: #374151 !important; }
+    .text-slate-400 { color: #6b7280 !important; }
+    .text-slate-500 { color: #9ca3af !important; }
+
+    /* Status badges – light-theme friendly */
+    .status-R { background:#dcfce7; color:#16a34a; border-color:#86efac; }
+    .status-Q { background:#fef9c3; color:#b45309; border-color:#fde68a; }
+    .status-C { background:#f1f5f9; color:#475569; border-color:#cbd5e1; }
+    .status-F { background:#fee2e2; color:#dc2626; border-color:#fca5a5; }
+    .status-E { background:#dbeafe; color:#1d4ed8; border-color:#93c5fd; }
+    .status-H { background:#ffedd5; color:#c2410c; border-color:#fdba74; }
+
+    .log-line { white-space:pre-wrap; word-break:break-all; color: #1e293b; }
+    .log-line.metric { color:#16a34a; }
+    .log-line.error  { color:#dc2626; }
+    .log-line.warn   { color:#d97706; }
+
+    .scrollbar-thin::-webkit-scrollbar { width:8px; height:8px; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background:#cbd5e1; border-radius:4px; }
+
+    /* Card shadow */
+    .card { background:#fff; border:1px solid #e5e7eb; border-radius:12px; }
+  </style>
+</head>
+<body class="bg-ink-900 text-gray-800 min-h-screen">
+  <% if (user) { %>
+    <%- include('partials/navbar', { user, active: typeof active !== 'undefined' ? active : '', unread: typeof unread !== 'undefined' ? unread : 0 }) %>
+  <% } %>
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+    <%- body %>
+  </main>
+
+  <% if (user) { %>
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    window.__USER__ = <%- JSON.stringify({ id: user.id, username: user.username, hpc_username: user.hpc_username }) %>;
+    window.__SOCKET__ = io();
+    window.__SOCKET__.on('notification', (n) => {
+      const badge = document.getElementById('notif-badge');
+      if (badge) {
+        const cur = parseInt(badge.textContent || '0', 10) || 0;
+        badge.textContent = cur + 1;
+        badge.classList.remove('hidden');
+      }
+      showToast(n.title, n.message, n.type);
+    });
+    function showToast(title, msg, type) {
+      const host = document.getElementById('toast-host');
+      if (!host) return;
+      const color = type === 'job_failed' ? 'border-red-500' : type === 'job_completed' ? 'border-green-500' : 'border-indigo-500';
+      const el = document.createElement('div');
+      el.className = `bg-white border-l-4 ${color} px-4 py-3 rounded-xl shadow-lg max-w-sm`;
+      el.innerHTML = `<div class="font-semibold text-gray-900">${title}</div><div class="text-sm text-gray-500">${msg}</div>`;
+      host.appendChild(el);
+      setTimeout(() => { el.style.opacity='0'; el.style.transition='opacity .4s'; setTimeout(() => el.remove(), 400); }, 5000);
+    }
+  </script>
+  <div id="toast-host" class="fixed bottom-4 right-4 flex flex-col gap-2 z-50"></div>
+  <% } %>
+</body>
+</html>
