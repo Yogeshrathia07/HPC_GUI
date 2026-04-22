@@ -1,13 +1,23 @@
 <div class="space-y-6">
-  <div class="flex items-center justify-between">
+  <div class="flex items-center justify-between gap-4 flex-wrap">
     <div>
       <h1 class="text-2xl font-semibold">My Jobs</h1>
-      <p class="text-slate-400 text-sm mt-1">Live from <span class="mono">qstat -u <%= user.hpc_username %></span></p>
+      <p class="text-slate-400 text-sm mt-1">Click refresh to run <span class="mono">qstat -u <%= user.hpc_username %></span></p>
     </div>
-    <a href="/submit" class="bg-accent hover:bg-accent-soft text-white text-sm px-4 py-2 rounded-md">+ New job</a>
+    <div class="flex items-center gap-2">
+      <button id="btn-refresh-jobs" onclick="loadJobs()"
+              class="bg-ink-700 hover:bg-ink-600 text-white text-sm px-4 py-2 rounded-md">
+        Run qstat now
+      </button>
+      <a href="/submit" class="bg-accent hover:bg-accent-soft text-white text-sm px-4 py-2 rounded-md">+ New job</a>
+    </div>
   </div>
 
   <div class="bg-ink-800 border border-ink-600 rounded-xl overflow-hidden">
+    <div class="px-4 py-3 border-b border-ink-600 flex items-center justify-between gap-3 text-xs text-slate-400 flex-wrap">
+      <span>Command: <span class="mono text-slate-300">qstat -u <%= user.hpc_username %></span></span>
+      <span id="jobs-last-updated">Not loaded yet</span>
+    </div>
     <table class="w-full text-sm">
       <thead class="bg-ink-700/60 text-slate-300 text-left text-xs uppercase tracking-wide">
         <tr>
@@ -20,9 +30,131 @@
         </tr>
       </thead>
       <tbody id="jobs-tbody" class="divide-y divide-ink-700">
-        <tr><td colspan="6" class="px-4 py-6 text-center text-slate-500">Loading…</td></tr>
+        <tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">Click <span class="text-slate-300">Run qstat now</span> to fetch current jobs.</td></tr>
       </tbody>
     </table>
+  </div>
+
+  <div class="grid lg:grid-cols-2 gap-6">
+    <div class="bg-ink-800 border border-ink-600 rounded-xl p-5">
+      <h2 class="font-semibold mb-3">Monitor Your Jobs</h2>
+      <div class="space-y-2">
+        <% [
+          ['qstat-user', 'qstat -u ' + user.hpc_username, 'See your jobs and their status'],
+          ['qstat-all', 'qstat -a', 'See all jobs in the cluster'],
+          ['qstat-gpu', 'qstat -a | grep gpu', 'See only GPU queue jobs'],
+          ['qstat-running', 'qstat -a | grep " R "', 'See only running jobs'],
+          ['qstat-queued', 'qstat -a | grep " Q "', 'See only queued jobs'],
+          ['qstat-finished', 'qstat -x | grep ' + user.hpc_username.split('.')[0], 'See finished or failed jobs'],
+        ].forEach(row => { %>
+          <button onclick="runCommand('<%= row[0] %>')"
+            class="w-full text-left bg-ink-900/60 border border-ink-600 hover:border-accent hover:bg-ink-700 rounded-lg p-3 transition">
+            <div class="mono text-xs text-slate-200"><%= row[1] %></div>
+            <div class="text-xs text-slate-500 mt-1"><%= row[2] %></div>
+          </button>
+        <% }) %>
+
+        <button id="btn-watch-jobs" onclick="toggleWatchJobs()"
+          class="w-full text-left bg-ink-900/60 border border-ink-600 hover:border-accent hover:bg-ink-700 rounded-lg p-3 transition">
+          <div class="mono text-xs text-slate-200">watch -n 5 "qstat -u <%= user.hpc_username %>"</div>
+          <div class="text-xs text-slate-500 mt-1">Auto-refresh current jobs every 5 seconds</div>
+        </button>
+
+        <div class="bg-ink-900/60 border border-ink-600 rounded-lg p-3">
+          <div class="mono text-xs text-slate-200 mb-2">qstat -f &lt;job_id&gt;</div>
+          <div class="flex gap-2">
+            <input id="cmd-full-job-id" placeholder="19349.mgmt01"
+              class="flex-1 bg-ink-800 border border-ink-600 rounded-md px-3 py-2 text-sm mono" />
+            <button onclick="runCommand('qstat-full', { jobId: document.getElementById('cmd-full-job-id').value })"
+              class="bg-ink-700 hover:bg-ink-600 text-white text-sm px-3 py-2 rounded-md">Run</button>
+          </div>
+        </div>
+
+        <div class="bg-ink-900/60 border border-red-500/30 rounded-lg p-3">
+          <div class="mono text-xs text-red-200 mb-2">qdel &lt;job_id&gt;</div>
+          <div class="flex gap-2">
+            <input id="cmd-qdel-job-id" placeholder="19349.mgmt01"
+              class="flex-1 bg-ink-800 border border-ink-600 rounded-md px-3 py-2 text-sm mono" />
+            <button onclick="confirmRunQdel()"
+              class="bg-red-600 hover:bg-red-700 text-white text-sm px-3 py-2 rounded-md">Cancel Job</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="space-y-6">
+      <div class="bg-ink-800 border border-ink-600 rounded-xl overflow-hidden">
+        <div class="px-4 py-3 border-b border-ink-600 flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <div class="font-semibold">Command Output</div>
+            <div id="command-label" class="mono text-xs text-slate-500">No command run yet</div>
+          </div>
+          <button onclick="clearCommandOutput()" class="text-xs text-slate-400 hover:text-white px-2 py-1 rounded hover:bg-ink-700">Clear</button>
+        </div>
+        <pre id="command-output" class="mono text-xs text-slate-300 bg-ink-900/70 p-4 min-h-72 max-h-[34rem] overflow-auto whitespace-pre-wrap">Click any command button on the left to run it.</pre>
+      </div>
+
+      <div class="bg-ink-800 border border-ink-600 rounded-xl p-5 space-y-5">
+      <div>
+        <h2 class="font-semibold mb-3">Job Status Codes</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
+          <% [
+            ['Q', 'Queued - waiting for resources'],
+            ['R', 'Running - executing on a compute node'],
+            ['E', 'Ending or exiting'],
+            ['H', 'Held or paused'],
+            ['F', 'Finished or no longer active'],
+          ].forEach(row => { %>
+            <div class="flex items-center gap-2 bg-ink-900/60 border border-ink-600 rounded-lg px-3 py-2">
+              <span class="mono text-xs px-2 py-0.5 rounded border status-<%= row[0] %>"><%= row[0] %></span>
+              <span class="text-slate-400"><%= row[1] %></span>
+            </div>
+          <% }) %>
+        </div>
+      </div>
+
+      <div>
+        <h2 class="font-semibold mb-3">Useful Checks</h2>
+        <div class="space-y-2 text-sm">
+          <button onclick="runCommand('pbsnodes-gpu')"
+            class="w-full text-left bg-ink-900/60 border border-ink-600 hover:border-accent hover:bg-ink-700 rounded-lg p-3 transition">
+            <div class="text-slate-400 mb-1">Check GPU availability</div>
+            <div class="mono text-xs text-slate-300">pbsnodes gpu01 gpu02 | grep -E "(^gpu|ngpus)"</div>
+          </button>
+
+          <div class="bg-ink-900/60 border border-ink-600 rounded-lg p-3">
+            <div class="text-slate-400 mb-1">Watch training progress live</div>
+            <div class="flex gap-2">
+              <input id="cmd-tail-path" value="~/research/logs_phase3/training_log.txt"
+                class="flex-1 bg-ink-800 border border-ink-600 rounded-md px-3 py-2 text-xs mono" />
+              <button onclick="runCommand('tail-file', { path: document.getElementById('cmd-tail-path').value })"
+                class="bg-ink-700 hover:bg-ink-600 text-white text-sm px-3 py-2 rounded-md">Tail</button>
+            </div>
+          </div>
+
+          <div class="bg-ink-900/60 border border-ink-600 rounded-lg p-3">
+            <div class="text-slate-400 mb-1">Check output and error logs</div>
+            <div class="flex gap-2">
+              <input id="cmd-cat-path" value="~/research/logs_phase3/job_output.log"
+                class="flex-1 bg-ink-800 border border-ink-600 rounded-md px-3 py-2 text-xs mono" />
+              <button onclick="runCommand('cat-file', { path: document.getElementById('cmd-cat-path').value })"
+                class="bg-ink-700 hover:bg-ink-600 text-white text-sm px-3 py-2 rounded-md">Cat</button>
+            </div>
+          </div>
+
+          <div class="bg-ink-900/60 border border-ink-600 rounded-lg p-3">
+            <div class="text-slate-400 mb-1">List generated plots</div>
+            <div class="flex gap-2">
+              <input id="cmd-ls-path" value="~/research/results_phase3/"
+                class="flex-1 bg-ink-800 border border-ink-600 rounded-md px-3 py-2 text-xs mono" />
+              <button onclick="runCommand('ls-dir', { path: document.getElementById('cmd-ls-path').value })"
+                class="bg-ink-700 hover:bg-ink-600 text-white text-sm px-3 py-2 rounded-md">List</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -32,16 +164,16 @@
     <div class="px-5 py-3 border-b border-ink-600 flex items-center justify-between">
       <div>
         <div class="font-semibold" id="log-title">Log</div>
-        <div class="text-xs text-slate-400 mono" id="log-path">—</div>
+        <div class="text-xs text-slate-400 mono" id="log-path">-</div>
       </div>
       <div class="flex items-center gap-3">
         <label class="text-xs text-slate-400 flex items-center gap-1">
           <input type="checkbox" id="log-autoscroll" checked /> auto-scroll
         </label>
-        <button id="log-close" class="text-slate-300 hover:text-white px-2">✕</button>
+        <button id="log-close" class="text-slate-300 hover:text-white px-2">x</button>
       </div>
     </div>
-    <div class="px-5 py-2 border-b border-ink-600 text-xs text-slate-300 flex flex-wrap gap-4" id="log-summary">—</div>
+    <div class="px-5 py-2 border-b border-ink-600 text-xs text-slate-300 flex flex-wrap gap-4" id="log-summary">-</div>
     <div id="log-body" class="flex-1 overflow-auto p-4 mono text-xs bg-ink-900/60 scrollbar-thin"></div>
   </div>
 </div>
@@ -50,29 +182,93 @@
 const socket = window.__SOCKET__;
 let activeJobId = null;
 let activeLogPath = null;
+let watchTimer = null;
+
+async function runCommand(id, extra = {}) {
+  const out = document.getElementById('command-output');
+  const label = document.getElementById('command-label');
+  out.textContent = 'Running...';
+  label.textContent = id;
+
+  const r = await fetch('/api/commands/run', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, ...extra }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    label.textContent = id;
+    out.textContent = data.error || 'Command failed';
+    return;
+  }
+  label.textContent = data.command || id;
+  out.textContent = data.output || '(no output)';
+}
+
+function clearCommandOutput() {
+  document.getElementById('command-label').textContent = 'No command run yet';
+  document.getElementById('command-output').textContent = 'Click any command button on the left to run it.';
+}
+
+function toggleWatchJobs() {
+  const btn = document.getElementById('btn-watch-jobs');
+  if (watchTimer) {
+    clearInterval(watchTimer);
+    watchTimer = null;
+    btn.classList.remove('border-green-500');
+    btn.querySelector('.text-xs.text-slate-500').textContent = 'Auto-refresh current jobs every 5 seconds';
+    return;
+  }
+  loadJobs();
+  watchTimer = setInterval(loadJobs, 5000);
+  btn.classList.add('border-green-500');
+  btn.querySelector('.text-xs.text-slate-500').textContent = 'Auto-refresh is running. Click again to stop.';
+}
+
+function confirmRunQdel() {
+  const jobId = document.getElementById('cmd-qdel-job-id').value.trim();
+  if (!jobId) return alert('Enter a job id first.');
+  if (!confirm(`Cancel job ${jobId}?`)) return;
+  runCommand('qdel', { jobId }).then(loadJobs);
+}
 
 async function loadJobs() {
-  const r = await fetch('/api/jobs'); if (!r.ok) return;
-  const { jobs } = await r.json();
+  const btn = document.getElementById('btn-refresh-jobs');
   const tb = document.getElementById('jobs-tbody');
+  btn.disabled = true;
+  btn.textContent = 'Running...';
+  tb.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">Running qstat now...</td></tr>';
+
+  const r = await fetch('/api/jobs');
+  btn.disabled = false;
+  btn.textContent = 'Run qstat now';
+
+  if (!r.ok) {
+    const j = await r.json().catch(() => ({}));
+    tb.innerHTML = `<tr><td colspan="6" class="px-4 py-8 text-center text-red-300">${escapeHtml(j.error || 'qstat failed')}</td></tr>`;
+    return;
+  }
+
+  const { jobs } = await r.json();
+  document.getElementById('jobs-last-updated').textContent = 'Loaded ' + new Date().toLocaleString();
   if (!jobs || jobs.length === 0) {
     tb.innerHTML = '<tr><td colspan="6" class="px-4 py-6 text-center text-slate-500">No jobs. <a href="/submit" class="text-accent-soft hover:underline">Submit one</a></td></tr>';
     return;
   }
   tb.innerHTML = jobs.map(j => `
     <tr class="hover:bg-ink-700/40" id="row-${j.pbs_job_id}">
-      <td class="px-4 py-3 mono text-xs">${j.pbs_job_id}</td>
-      <td class="px-4 py-3">${j.name || '—'}</td>
-      <td class="px-4 py-3 text-slate-400">${j.queue}</td>
+      <td class="px-4 py-3 mono text-xs">${escapeHtml(j.pbs_job_id)}</td>
+      <td class="px-4 py-3">${escapeHtml(j.name || '-')}</td>
+      <td class="px-4 py-3 text-slate-400">${escapeHtml(j.queue || '-')}</td>
       <td class="px-4 py-3">
-        <span class="text-xs px-2 py-0.5 rounded border status-${j.status}">${j.status}</span>
+        <span class="text-xs px-2 py-0.5 rounded border status-${escapeHtml(j.status || '')}">${escapeHtml(j.status || '-')}</span>
       </td>
-      <td class="px-4 py-3 mono text-xs text-slate-400">${j.elapsed}</td>
+      <td class="px-4 py-3 mono text-xs text-slate-400">${escapeHtml(j.elapsed || '-')}</td>
       <td class="px-4 py-3 text-right space-x-1">
-        <button onclick="openLog('${j.pbs_job_id}', '${j.name || ''}')"
+        <button onclick="openLog('${escapeAttr(j.pbs_job_id)}', '${escapeAttr(j.name || '')}')"
                 class="text-xs px-2 py-1 rounded bg-ink-700 hover:bg-ink-600">Log</button>
         ${j.status === 'R' || j.status === 'Q' ? `
-          <button onclick="cancelJob('${j.pbs_job_id}')"
+          <button onclick="cancelJob('${escapeAttr(j.pbs_job_id)}')"
                   class="text-xs px-2 py-1 rounded bg-red-500/20 border border-red-500/40 text-red-300 hover:bg-red-500/30">Cancel</button>
         ` : ''}
       </td>
@@ -97,19 +293,22 @@ function colorize(line) {
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 }
+function escapeAttr(s) {
+  return escapeHtml(s).replace(/`/g, '&#96;');
+}
 
 async function openLog(pbsId, name) {
   activeJobId = pbsId;
-  document.getElementById('log-title').textContent = `${name} · ${pbsId}`;
-  document.getElementById('log-body').innerHTML = '<div class="text-slate-500">Fetching log…</div>';
+  document.getElementById('log-title').textContent = `${name || pbsId} - ${pbsId}`;
+  document.getElementById('log-body').innerHTML = '<div class="text-slate-500">Fetching log...</div>';
   document.getElementById('log-modal').classList.remove('hidden');
 
   const r = await fetch(`/api/jobs/${encodeURIComponent(pbsId)}/log`);
   const j = await r.json();
 
-  document.getElementById('log-path').textContent = j.path || '—';
+  document.getElementById('log-path').textContent = j.path || '-';
   if (!j.exists) {
-    document.getElementById('log-body').innerHTML = '<div class="text-slate-500">Log not yet available (job may still be queued).</div>';
+    document.getElementById('log-body').innerHTML = '<div class="text-slate-500">Log not yet available.</div>';
   } else {
     const lines = (j.content || '').split('\n').filter(Boolean);
     document.getElementById('log-body').innerHTML = lines.map(colorize).join('');
@@ -125,7 +324,7 @@ async function openLog(pbsId, name) {
       s.best_accuracy != null ? `best acc: <span class="mono text-green-400">${s.best_accuracy.toFixed(4)}</span>` : '',
       s.best_val_acc  != null ? `best val: <span class="mono text-green-400">${s.best_val_acc.toFixed(4)}</span>`  : '',
       s.final_loss    != null ? `loss: <span class="mono">${s.final_loss.toFixed(4)}</span>` : '',
-    ].filter(Boolean).join(' · ') || '—';
+    ].filter(Boolean).join(' | ') || '-';
   }
 }
 
@@ -149,12 +348,7 @@ socket?.on('job:logUpdate', ({ jobId, lines }) => {
   lines.forEach(l => body.insertAdjacentHTML('beforeend', colorize(l)));
   scrollLogToEnd();
 });
-socket?.on('job:statusChange', () => loadJobs());
 
-loadJobs();
-setInterval(loadJobs, 7000);
-
-// Deep link: /jobs#<pbsId>
 window.addEventListener('load', () => {
   const h = location.hash.slice(1);
   if (h) setTimeout(() => openLog(h, h), 500);

@@ -8,7 +8,7 @@ const path = require('path');
 const fs = require('fs');
 const { Server: IoServer } = require('socket.io');
 const db = require('./src/db/init');
-const { softAuth, requirePage } = require('./src/middleware/auth');
+const { softAuth, requirePage, getLocalUser } = require('./src/middleware/auth');
 
 const authRouter = require('./src/routes/auth');
 const clusterRouter = require('./src/routes/cluster');
@@ -16,6 +16,7 @@ const filesRouter = require('./src/routes/files');
 const notificationsRouter = require('./src/routes/notifications');
 const createJobsRouter = require('./src/routes/jobs');
 const projectsRouter = require('./src/routes/projects');
+const commandsRouter = require('./src/routes/commands');
 
 const LogWatcher = require('./src/services/logWatcher');
 const JobPoller = require('./src/services/jobPoller');
@@ -71,9 +72,10 @@ app.use('/api/cluster', clusterRouter);
 app.use('/api/files', filesRouter);
 app.use('/api/notifications', notificationsRouter);
 app.use('/api/projects', projectsRouter);
+app.use('/api/commands', commandsRouter);
 
 /* ---------------------------------------------------------------------------
- * Page routes — all use softAuth to populate res.locals.user
+ * Page routes — local-only mode always attaches the local profile.
  * ------------------------------------------------------------------------- */
 app.use(softAuth, (req, res, next) => {
   res.locals.user = req.user;
@@ -110,11 +112,10 @@ app.use((err, req, res, next) => {
 });
 
 /* ---------------------------------------------------------------------------
- * Socket.io — authenticate on handshake, then join per-user and per-job rooms
+ * Socket.io — attach the same local profile used by HTTP requests.
  * ------------------------------------------------------------------------- */
 io.use((socket, next) => {
-  const user = db.prepare('SELECT * FROM users ORDER BY id LIMIT 1').get();
-  if (!user) return next(new Error('no user configured'));
+  const user = getLocalUser();
   socket.data.user = { sub: user.id, username: user.username, hpc_username: user.hpc_username };
   next();
 });

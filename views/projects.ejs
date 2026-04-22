@@ -141,8 +141,13 @@ async function loadProjects() {
   }
   renderGrid();
   if (_selected) {
-    const proj = _projects.find(p => p.id === _selected);
-    if (proj) loadDetail(proj);
+    const proj = _projects.find(p => (p.id ?? p.slug) === _selected);
+    if (proj) {
+      loadDetail(proj);
+    } else {
+      _selected = null;
+      document.getElementById('project-detail').classList.add('hidden');
+    }
   }
 }
 
@@ -483,16 +488,11 @@ document.getElementById('btn-delete-confirm').addEventListener('click', async ()
   if (_deleteId) {
     r = await fetch('/api/projects/' + _deleteId, { method:'DELETE' });
   } else if (_deleteSlug) {
-    // For orphans: register first then delete, OR just delete the folder manually
-    // Best UX: just remove the folder via a dedicated endpoint
-    r = await fetch('/api/projects/register', {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ slug: _deleteSlug, name: _deleteSlug }),
-    });
-    if (r.ok) {
-      const d = await r.json();
-      r = await fetch('/api/projects/' + d.project.id, { method:'DELETE' });
-    }
+    r = await fetch('/api/projects/orphan/' + encodeURIComponent(_deleteSlug), { method:'DELETE' });
+  }
+  if (r && !r.ok) {
+    const data = await r.json().catch(() => ({}));
+    alert(data.error || 'Delete failed');
   }
   document.getElementById('delete-modal').classList.add('hidden');
   _selected = _deleteId = _deleteSlug = null;

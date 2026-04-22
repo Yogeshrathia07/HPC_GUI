@@ -14,13 +14,14 @@ function sanitizeUser(u) {
 
 /**
  * GET /api/auth/me
+ * Local-only profile used by the dashboard. There is no login/session layer.
  */
 router.get('/me', requireAuth, (req, res) => {
   res.json({ user: sanitizeUser(req.user) });
 });
 
 /**
- * PUT /api/auth/me  — update HPC settings
+ * PUT /api/auth/me  — update local HPC defaults
  */
 router.put('/me', requireAuth, express.json(), (req, res) => {
   const { display_name, venv_path, default_queue, default_walltime, default_gpus } = req.body || {};

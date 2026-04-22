@@ -32,8 +32,9 @@ const DATA_EXTS = new Set([
 // Helpers
 // ---------------------------------------------------------------------------
 
-function hpcWebDir() {
+function hpcWebDir(user) {
   if (process.env.HPC_WEB_DIR) return path.resolve(process.env.HPC_WEB_DIR);
+  if (user?.home_dir) return path.join(path.resolve(user.home_dir), 'HPC_WEB');
   return path.join(process.cwd(), 'HPC_WEB');
 }
 
@@ -173,7 +174,7 @@ function extractZip(buffer, projPath) {
 // Read HPC_WEB/ from disk AND DB, merge both so filesystem is source of truth.
 // ---------------------------------------------------------------------------
 router.get('/', requireAuth, (req, res) => {
-  const base = hpcWebDir();
+  const base = hpcWebDir(req.user);
   try { fs.mkdirSync(base, { recursive: true }); } catch {}
 
   // DB records
@@ -189,20 +190,30 @@ router.get('/', requireAuth, (req, res) => {
   } catch {}
 
   // Known projects — augment with folder_exists flag + file count
-  const projects = dbRows.map(p => {
-    const exists = diskFolders.has(p.slug);
-    return {
-      ...p,
-      folder_exists: exists,
-      status: exists ? 'ok' : 'missing',
-      file_counts: exists ? {
-        code:      countFiles(path.join(p.path, 'code')),
-        notebooks: countFiles(path.join(p.path, 'notebooks')),
-        data:      countFiles(path.join(p.path, 'data')),
-        logs:      countFiles(path.join(p.path, 'logs')),
-      } : null,
-    };
-  });
+  const projects = dbRows
+    .filter(p => {
+      const exists = diskFolders.has(p.slug);
+      if (!exists) db.prepare('DELETE FROM projects WHERE id = ?').run(p.id);
+      return exists;
+    })
+    .map(p => {
+      const projPath = path.join(base, p.slug);
+      if (p.path !== projPath) {
+        db.prepare('UPDATE projects SET path = ? WHERE id = ?').run(projPath, p.id);
+      }
+      return {
+        ...p,
+        path: projPath,
+        folder_exists: true,
+        status: 'ok',
+        file_counts: {
+          code:      countFiles(path.join(projPath, 'code')),
+          notebooks: countFiles(path.join(projPath, 'notebooks')),
+          data:      countFiles(path.join(projPath, 'data')),
+          logs:      countFiles(path.join(projPath, 'logs')),
+        },
+      };
+    });
 
   // Orphan folders — on disk but not registered in DB
   const orphans = [...diskFolders]
@@ -241,7 +252,7 @@ router.post('/', requireAuth, express.json(), (req, res) => {
     return res.status(400).json({ error: 'Name may only contain letters, numbers, spaces, hyphens and dots' });
 
   const slug     = folderName(name.trim());
-  const projPath = path.join(hpcWebDir(), slug);
+  const projPath = path.join(hpcWebDir(req.user), slug);
 
   const exists = db.prepare('SELECT id FROM projects WHERE user_id = ? AND slug = ?').get(req.user.id, slug);
   if (exists) return res.status(409).json({ error: 'A project with that name already exists' });
@@ -272,7 +283,7 @@ router.post('/register', requireAuth, express.json(), (req, res) => {
   const { slug, name } = req.body || {};
   if (!slug) return res.status(400).json({ error: 'slug is required' });
 
-  const projPath = path.join(hpcWebDir(), slug);
+  const projPath = path.join(hpcWebDir(req.user), slug);
   if (!fs.existsSync(projPath)) return res.status(404).json({ error: 'Folder not found on disk' });
 
   const existing = db.prepare('SELECT id FROM projects WHERE user_id = ? AND slug = ?').get(req.user.id, slug);
@@ -296,6 +307,26 @@ router.post('/register', requireAuth, express.json(), (req, res) => {
 // ---------------------------------------------------------------------------
 // DELETE /api/projects/:id   — always removes DB record AND folder from disk
 // ---------------------------------------------------------------------------
+router.delete('/orphan/:slug', requireAuth, (req, res) => {
+  const slug = req.params.slug.replace(/[^a-zA-Z0-9_\-\.]/g, '');
+  if (!slug) return res.status(400).json({ error: 'Invalid folder name' });
+
+  const base = hpcWebDir(req.user);
+  const projPath = path.join(base, slug);
+  const rel = path.relative(path.resolve(base), path.resolve(projPath));
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    return res.status(400).json({ error: 'Path traversal blocked' });
+  }
+
+  if (!fs.existsSync(projPath)) return res.status(404).json({ error: 'Folder not found' });
+  try {
+    fs.rmSync(projPath, { recursive: true, force: true });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: 'Could not delete folder: ' + e.message });
+  }
+});
+
 router.delete('/:id', requireAuth, (req, res) => {
   const row = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
   if (!row) return res.status(404).json({ error: 'Not found' });
@@ -408,7 +439,7 @@ router.get('/:id/files', requireAuth, (req, res) => {
 // ---------------------------------------------------------------------------
 router.get('/orphan/:slug/files', requireAuth, (req, res) => {
   const slug     = req.params.slug.replace(/[^a-zA-Z0-9_\-\.]/g, '');
-  const projPath = path.join(hpcWebDir(), slug);
+  const projPath = path.join(hpcWebDir(req.user), slug);
   if (!fs.existsSync(projPath)) return res.status(404).json({ error: 'Not found' });
 
   const tree = {};

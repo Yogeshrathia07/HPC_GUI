@@ -45,9 +45,9 @@ for (const rel of files) {
   }
 }
 
-// Layout needs a body variable; test with and without a logged-in user
+// Layout needs a body variable; test with and without a local profile.
 try {
-  const anonLocals = { ...baseLocals, user: null, body: '<p>login page</p>' };
+  const anonLocals = { ...baseLocals, user: null, body: '<p>local page</p>' };
   ejs.render(fs.readFileSync(path.join(viewsDir, 'layout.ejs'), 'utf8'), anonLocals,
     { filename: path.join(viewsDir, 'layout.ejs'), root: viewsDir });
   console.log('OK    layout.ejs (anon)');
