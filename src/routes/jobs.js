@@ -352,8 +352,8 @@ module.exports = function createJobsRouter() {
         path.posix.dirname(runScriptPath),
         path.posix.dirname(remoteScriptPath),
       ].map(p => ssh.shellQuote(p)).join(' ')}`);
-      await ssh.writeFile(req, runScriptPath, Buffer.from(runScript, 'utf8'), 0o755);
-      await ssh.writeFile(req, remoteScriptPath, Buffer.from(pbsScript, 'utf8'), 0o755);
+      await ssh.writeFile(req, runScriptPath, Buffer.from(runScript.replace(/\r\n?/g, '\n'), 'utf8'), 0o755);
+      await ssh.writeFile(req, remoteScriptPath, Buffer.from(pbsScript.replace(/\r\n?/g, '\n'), 'utf8'), 0o755);
       const submitCommand = qsubViaShellCommand(baseDir, remoteScriptPath, venvPath);
       const qsub = await activitySync.runRecorded(req, submitCommand, {
         label: `qsub ${remoteScriptPath}`,

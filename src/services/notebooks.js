@@ -549,6 +549,10 @@ ${resourceLine}
 #PBS -o ${wrapperOut}
 #PBS -e ${wrapperErr}
 
+# Load user shell environment so module-loaded tools (python, jupyter, cuda, etc.) are in PATH
+[ -f "$HOME/.bashrc" ] && source "$HOME/.bashrc" 2>/dev/null || true
+[ -f "$HOME/.bash_profile" ] && source "$HOME/.bash_profile" 2>/dev/null || true
+
 cd ${shellQuote(session.project_path)}
 echo "Starting notebook session ${session.session_key}"
 bash ${shellQuote(session.launch_script_path)}

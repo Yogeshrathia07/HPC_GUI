@@ -9,36 +9,48 @@ const { requireAuth } = require('../middleware/auth');
 const router = express.Router();
 
 router.get('/nodes', requireAuth, async (req, res) => {
-  const result = await ssh.exec(req, activitySync.withPbsPath('pbsnodes -a'));
-  if (result.stderr && !result.stdout) {
-    return res.status(500).json({ error: activitySync.friendlyCommandWarning('pbsnodes -a', result.stderr), nodes: [] });
+  try {
+    const result = await ssh.exec(req, activitySync.withPbsPath('pbsnodes -a'));
+    if (result.stderr && !result.stdout) {
+      return res.status(500).json({ error: activitySync.friendlyCommandWarning('pbsnodes -a', result.stderr), nodes: [] });
+    }
+    res.json({ nodes: parser.parsePbsnodes(result.stdout), stderr: result.stderr || '' });
+  } catch (e) {
+    res.status(500).json({ error: e.message, nodes: [] });
   }
-  res.json({ nodes: parser.parsePbsnodes(result.stdout), stderr: result.stderr || '' });
 });
 
 router.get('/gpus', requireAuth, async (req, res) => {
-  const result = await ssh.exec(req, activitySync.withPbsPath('pbsnodes -a'));
-  if (result.stderr && !result.stdout) {
-    return res.status(500).json({ error: activitySync.friendlyCommandWarning('pbsnodes -a', result.stderr), gpus: [] });
-  }
-  const nodes = parser.parsePbsnodes(result.stdout);
-  const gpus = [];
-  for (const n of nodes) {
-    const total = n.ngpus_avail || 0;
-    const used = n.ngpus_assigned || 0;
-    for (let i = 0; i < total; i++) {
-      gpus.push({ node: n.name, index: i, inUse: i < used, jobs: i < used ? n.jobs : [] });
+  try {
+    const result = await ssh.exec(req, activitySync.withPbsPath('pbsnodes -a'));
+    if (result.stderr && !result.stdout) {
+      return res.status(500).json({ error: activitySync.friendlyCommandWarning('pbsnodes -a', result.stderr), gpus: [] });
     }
+    const nodes = parser.parsePbsnodes(result.stdout);
+    const gpus = [];
+    for (const n of nodes) {
+      const total = n.ngpus_avail || 0;
+      const used = n.ngpus_assigned || 0;
+      for (let i = 0; i < total; i++) {
+        gpus.push({ node: n.name, index: i, inUse: i < used, jobs: i < used ? n.jobs : [] });
+      }
+    }
+    res.json({ gpus });
+  } catch (e) {
+    res.status(500).json({ error: e.message, gpus: [] });
   }
-  res.json({ gpus });
 });
 
 router.get('/queue', requireAuth, async (req, res) => {
-  const result = await ssh.exec(req, activitySync.withPbsPath('qstat -a'));
-  if (result.stderr && !result.stdout) {
-    return res.status(500).json({ error: activitySync.friendlyCommandWarning('qstat -a', result.stderr), jobs: [] });
+  try {
+    const result = await ssh.exec(req, activitySync.withPbsPath('qstat -a'));
+    if (result.stderr && !result.stdout) {
+      return res.status(500).json({ error: activitySync.friendlyCommandWarning('qstat -a', result.stderr), jobs: [] });
+    }
+    res.json({ jobs: parser.parseQstatA(result.stdout), stderr: result.stderr || '' });
+  } catch (e) {
+    res.status(500).json({ error: e.message, jobs: [] });
   }
-  res.json({ jobs: parser.parseQstatA(result.stdout), stderr: result.stderr || '' });
 });
 
 router.get('/summary', requireAuth, async (req, res) => {

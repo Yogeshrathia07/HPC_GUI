@@ -8,3 +8,4 @@ server.log
 uploads-tmp/
 .vscode/
 .idea/
+./env.example

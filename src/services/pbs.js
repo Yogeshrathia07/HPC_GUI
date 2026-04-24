@@ -187,7 +187,11 @@ ${spec.resourceLine}
 #PBS -l walltime=${spec.walltime}
 #PBS -o ${spec.safeLogDir}/${spec.name}.o
 #PBS -e ${spec.safeLogDir}/${spec.name}.e
-${joinLine}#PBS -V
+${joinLine}
+# Load user shell environment (modules, python, cuda) without passing the
+# web-server's thin SSH environment via #PBS -V, which triggers submit-filter holds.
+[ -f "$HOME/.bashrc" ] && source "$HOME/.bashrc" 2>/dev/null || true
+[ -f "$HOME/.bash_profile" ] && source "$HOME/.bash_profile" 2>/dev/null || true
 
 cd ${shellQuote(spec.safeBaseDir)}
 
