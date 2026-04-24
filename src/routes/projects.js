@@ -1,452 +1,314 @@
 'use strict';
 
 const express = require('express');
-const multer  = require('multer');
-const fs      = require('fs');
-const path    = require('path');
-const AdmZip  = require('adm-zip');
+const multer = require('multer');
+const path = require('path');
 
-const db = require('../db/init');
 const { requireAuth } = require('../middleware/auth');
+const ssh = require('../services/sshSession');
+const workspace = require('../services/workspace');
 
 const router = express.Router();
-
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: parseInt(process.env.MAX_UPLOAD_BYTES, 10) || 500 * 1024 * 1024 },
 });
 
-const SUBFOLDERS = ['code', 'notebooks', 'data', 'logs'];
-
-const CODE_EXTS = new Set(['.py']);
-const NB_EXTS   = new Set(['.ipynb']);
-const DATA_EXTS = new Set([
-  '.csv', '.tsv', '.json', '.jsonl', '.h5', '.hdf5',
-  '.pkl', '.pickle', '.npy', '.npz', '.parquet',
-  '.xlsx', '.xls', '.txt', '.jpg', '.jpeg', '.png',
-  '.gif', '.bmp', '.tif', '.tiff', '.mp4', '.avi',
-  '.tar', '.gz', '.bz2', '.7z',
-]);
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function hpcWebDir(user) {
-  if (process.env.HPC_WEB_DIR) return path.resolve(process.env.HPC_WEB_DIR);
-  if (user?.home_dir) return path.join(path.resolve(user.home_dir), 'HPC_WEB');
-  return path.join(process.cwd(), 'HPC_WEB');
-}
-
-/** Turn a project name into a safe folder name preserving original casing. */
-function folderName(name) {
-  return name.trim()
-    .replace(/[<>:"/\\|?*\x00-\x1f]+/g, '')
-    .replace(/\s+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 80) || 'project';
-}
-
-function getSubfolder(filename) {
-  const ext = path.extname(filename).toLowerCase();
-  if (CODE_EXTS.has(ext)) return 'code';
-  if (NB_EXTS.has(ext))   return 'notebooks';
-  return 'data';
-}
-
-/** Resolve a client-supplied relative path safely inside a base directory. */
-function safeJoin(base, relPath) {
-  const normalized = path.normalize(relPath).replace(/^(\.\.[/\\])+/, '');
-  const full = path.join(base, normalized);
-  if (!full.startsWith(path.resolve(base))) throw new Error('Path traversal blocked');
-  return full;
-}
-
-/** Convert a Jupyter notebook Buffer → Python source string. Pure JS, no deps. */
-function notebookToPython(buffer) {
-  const nb    = JSON.parse(buffer.toString('utf8'));
-  const parts = [];
-  let   num   = 0;
-
-  for (const cell of (nb.cells || [])) {
-    if (cell.cell_type !== 'code') continue;
-    const src = Array.isArray(cell.source) ? cell.source.join('') : (cell.source || '');
-    if (!src.trim()) continue;
-    num++;
-    parts.push(`# ${'─'.repeat(3)} Cell ${num} ${'─'.repeat(55)}`);
-    parts.push(src.split('\n').map(l => {
-      const t = l.trimStart();
-      return (t.startsWith('%') || t.startsWith('!')) ? '# ' + l : l;
-    }).join('\n'));
-    parts.push('');
+function safeInstallCommand(value) {
+  const command = String(value || '').trim();
+  if (!command) return '';
+  if (/[\r\n]/.test(command)) throw new Error('Install command must be a single line');
+  if (!/^((python3?|python)\s+-m\s+pip|pip)\s+/i.test(command)) {
+    throw new Error('Install command must start with pip, python -m pip, python3 -m pip, or python2 -m pip');
   }
-  return parts.join('\n');
+  return command;
 }
 
-/**
- * Walk a directory recursively up to maxFiles entries.
- * Returns flat list of { name, relPath, size, mtime }.
- */
-function walkDir(dir, maxFiles = 2000) {
-  const results = [];
-  if (!fs.existsSync(dir)) return results;
+function projectNotFound(res) {
+  return res.status(404).json({ error: 'Project not found in HPC_MANAGER_WORKSPACE/projects' });
+}
 
-  function walk(cur, prefix) {
-    if (results.length >= maxFiles) return;
-    let entries;
-    try { entries = fs.readdirSync(cur, { withFileTypes: true }); } catch { return; }
-    for (const e of entries) {
-      if (results.length >= maxFiles) break;
-      const full = path.join(cur, e.name);
-      const rel  = prefix ? `${prefix}/${e.name}` : e.name;
-      if (e.isDirectory()) {
-        walk(full, rel);
-      } else {
-        try {
-          const s = fs.statSync(full);
-          results.push({ name: e.name, relPath: rel, size: s.size, mtime: s.mtime.toISOString() });
-        } catch {}
-      }
-    }
+function remoteInputPath(user, value, { required = false, label = 'path' } = {}) {
+  const raw = String(value || '').trim();
+  if (!raw) {
+    if (required) throw new Error(`${label} is required`);
+    return '';
   }
-  walk(dir, '');
-  return results;
+  return ssh.remoteHomePath(user, raw);
 }
 
-/** Count files recursively (for summary display). */
-function countFiles(dir) {
-  return walkDir(dir, 9999).length;
-}
-
-/**
- * Extract a zip buffer into a project directory, sorting files by extension.
- * Returns array of { name, folder, size, converted? }.
- */
-function extractZip(buffer, projPath) {
-  const zip    = new AdmZip(buffer);
-  const saved  = [];
-
-  for (const entry of zip.getEntries()) {
-    if (entry.isDirectory) continue;
-
-    const entryName = entry.entryName.replace(/\\/g, '/');
-    const base      = path.basename(entryName);
-    const ext       = path.extname(base).toLowerCase();
-    const data      = entry.getData();
-
-    if (NB_EXTS.has(ext)) {
-      // Original → notebooks/
-      const nbDest = path.join(projPath, 'notebooks', base);
-      fs.mkdirSync(path.dirname(nbDest), { recursive: true });
-      fs.writeFileSync(nbDest, data);
-      saved.push({ name: base, folder: 'notebooks', size: data.length });
-
-      // Converted → code/
-      try {
-        const pyName    = base.replace(/\.ipynb$/i, '.py');
-        const pyContent = notebookToPython(data);
-        fs.writeFileSync(path.join(projPath, 'code', pyName), pyContent);
-        saved.push({ name: pyName, folder: 'code', size: Buffer.byteLength(pyContent), converted: true });
-      } catch (e) {
-        saved.push({ name: base, folder: 'notebooks', error: 'Conversion failed: ' + e.message });
-      }
-
-    } else if (CODE_EXTS.has(ext)) {
-      // .py → code/ (flat, no subdirs from zip)
-      const dest = path.join(projPath, 'code', base);
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.writeFileSync(dest, data);
-      saved.push({ name: base, folder: 'code', size: data.length });
-
-    } else {
-      // Everything else → data/ preserving internal zip structure
-      const dest = safeJoin(path.join(projPath, 'data'), entryName);
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.writeFileSync(dest, data);
-      saved.push({ name: base, folder: 'data', size: data.length });
-    }
-  }
-  return saved;
-}
-
-// ---------------------------------------------------------------------------
-// GET /api/projects
-// Read HPC_WEB/ from disk AND DB, merge both so filesystem is source of truth.
-// ---------------------------------------------------------------------------
-router.get('/', requireAuth, (req, res) => {
-  const base = hpcWebDir(req.user);
-  try { fs.mkdirSync(base, { recursive: true }); } catch {}
-
-  // DB records
-  const dbRows   = db.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY created_at DESC').all(req.user.id);
-  const dbBySlug = new Map(dbRows.map(p => [p.slug, p]));
-
-  // Disk folders inside HPC_WEB/
-  let diskFolders = new Set();
+router.get('/', requireAuth, async (req, res) => {
   try {
-    diskFolders = new Set(
-      fs.readdirSync(base, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name)
-    );
-  } catch {}
-
-  // Known projects — augment with folder_exists flag + file count
-  const projects = dbRows
-    .filter(p => {
-      const exists = diskFolders.has(p.slug);
-      if (!exists) db.prepare('DELETE FROM projects WHERE id = ?').run(p.id);
-      return exists;
-    })
-    .map(p => {
-      const projPath = path.join(base, p.slug);
-      if (p.path !== projPath) {
-        db.prepare('UPDATE projects SET path = ? WHERE id = ?').run(projPath, p.id);
-      }
-      return {
-        ...p,
-        path: projPath,
-        folder_exists: true,
-        status: 'ok',
-        file_counts: {
-          code:      countFiles(path.join(projPath, 'code')),
-          notebooks: countFiles(path.join(projPath, 'notebooks')),
-          data:      countFiles(path.join(projPath, 'data')),
-          logs:      countFiles(path.join(projPath, 'logs')),
-        },
-      };
-    });
-
-  // Orphan folders — on disk but not registered in DB
-  const orphans = [...diskFolders]
-    .filter(slug => !dbBySlug.has(slug))
-    .map(slug => {
-      const projPath = path.join(base, slug);
-      return {
-        id:           null,
-        user_id:      req.user.id,
-        name:         slug.replace(/_/g, ' '),
-        slug,
-        path:         projPath,
-        description:  null,
-        created_at:   null,
-        folder_exists: true,
-        status:       'orphan',
-        file_counts: {
-          code:      countFiles(path.join(projPath, 'code')),
-          notebooks: countFiles(path.join(projPath, 'notebooks')),
-          data:      countFiles(path.join(projPath, 'data')),
-          logs:      countFiles(path.join(projPath, 'logs')),
-        },
-      };
-    });
-
-  res.json({ projects: [...projects, ...orphans], hpc_web_dir: base });
-});
-
-// ---------------------------------------------------------------------------
-// POST /api/projects   body: { name, description? }
-// ---------------------------------------------------------------------------
-router.post('/', requireAuth, express.json(), (req, res) => {
-  const { name, description } = req.body || {};
-  if (!name || !name.trim()) return res.status(400).json({ error: 'name is required' });
-  if (!/^[\w\s\-\.]{1,80}$/.test(name.trim()))
-    return res.status(400).json({ error: 'Name may only contain letters, numbers, spaces, hyphens and dots' });
-
-  const slug     = folderName(name.trim());
-  const projPath = path.join(hpcWebDir(req.user), slug);
-
-  const exists = db.prepare('SELECT id FROM projects WHERE user_id = ? AND slug = ?').get(req.user.id, slug);
-  if (exists) return res.status(409).json({ error: 'A project with that name already exists' });
-  if (fs.existsSync(projPath)) return res.status(409).json({ error: 'A folder with that name already exists in HPC_WEB' });
-
-  try {
-    for (const sub of SUBFOLDERS) {
-      fs.mkdirSync(path.join(projPath, sub), { recursive: true });
-    }
+    res.json(await workspace.listProjects(req));
   } catch (e) {
-    return res.status(500).json({ error: 'Could not create project folders: ' + e.message });
+    res.status(500).json({ error: e.message });
   }
-
-  const info = db.prepare(`
-    INSERT INTO projects (user_id, name, slug, path, description)
-    VALUES (?, ?, ?, ?, ?)
-  `).run(req.user.id, name.trim(), slug, projPath, description || null);
-
-  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(info.lastInsertRowid);
-  res.json({ project });
 });
 
-// ---------------------------------------------------------------------------
-// POST /api/projects/register   body: { slug, name? }
-// Register an orphan folder that already exists on disk.
-// ---------------------------------------------------------------------------
-router.post('/register', requireAuth, express.json(), (req, res) => {
-  const { slug, name } = req.body || {};
-  if (!slug) return res.status(400).json({ error: 'slug is required' });
-
-  const projPath = path.join(hpcWebDir(req.user), slug);
-  if (!fs.existsSync(projPath)) return res.status(404).json({ error: 'Folder not found on disk' });
-
-  const existing = db.prepare('SELECT id FROM projects WHERE user_id = ? AND slug = ?').get(req.user.id, slug);
-  if (existing) return res.status(409).json({ error: 'Already registered' });
-
-  // Ensure sub-folders exist
-  for (const sub of SUBFOLDERS) {
-    fs.mkdirSync(path.join(projPath, sub), { recursive: true });
-  }
-
-  const projectName = (name || slug.replace(/_/g, ' ')).trim();
-  const info = db.prepare(`
-    INSERT INTO projects (user_id, name, slug, path, description)
-    VALUES (?, ?, ?, ?, ?)
-  `).run(req.user.id, projectName, slug, projPath, null);
-
-  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(info.lastInsertRowid);
-  res.json({ project });
-});
-
-// ---------------------------------------------------------------------------
-// DELETE /api/projects/:id   — always removes DB record AND folder from disk
-// ---------------------------------------------------------------------------
-router.delete('/orphan/:slug', requireAuth, (req, res) => {
-  const slug = req.params.slug.replace(/[^a-zA-Z0-9_\-\.]/g, '');
-  if (!slug) return res.status(400).json({ error: 'Invalid folder name' });
-
-  const base = hpcWebDir(req.user);
-  const projPath = path.join(base, slug);
-  const rel = path.relative(path.resolve(base), path.resolve(projPath));
-  if (rel.startsWith('..') || path.isAbsolute(rel)) {
-    return res.status(400).json({ error: 'Path traversal blocked' });
-  }
-
-  if (!fs.existsSync(projPath)) return res.status(404).json({ error: 'Folder not found' });
+router.post('/', requireAuth, express.json(), async (req, res) => {
   try {
-    fs.rmSync(projPath, { recursive: true, force: true });
+    const { name, description } = req.body || {};
+    if (!name || !String(name).trim()) return res.status(400).json({ error: 'name is required' });
+    if (!/^[\w\s\-.]{1,80}$/.test(String(name).trim())) {
+      return res.status(400).json({ error: 'Name may only contain letters, numbers, spaces, hyphens and dots' });
+    }
+    const project = await workspace.createProject(req, { name: String(name).trim(), description: description || null });
+    res.json({ project });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+router.post('/register', requireAuth, express.json(), async (req, res) => {
+  try {
+    const slug = workspace.cleanSlug(req.body?.slug || req.body?.name || 'project');
+    const existing = await workspace.getProject(req, slug);
+    if (existing) return res.status(409).json({ error: 'Already registered' });
+    const project = workspace.mappingFor(req.user, {
+      slug,
+      name: req.body?.name || slug.replace(/_/g, ' '),
+      description: req.body?.description || null,
+    });
+    await workspace.writeProjectJson(req, project);
+    res.json({ project: await workspace.getProject(req, slug) });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+router.post('/import-path', requireAuth, express.json(), async (req, res) => {
+  try {
+    const inputPath = String(req.body?.path || '').trim();
+    const requestedName = String(req.body?.name || '').trim();
+    if (!inputPath) return res.status(400).json({ error: 'path is required' });
+
+    const remote = ssh.remoteHomePath(req.user, inputPath);
+    const kind = await ssh.exec(req, `
+      if [ -d ${ssh.shellQuote(remote)} ]; then
+        printf dir
+      elif [ -f ${ssh.shellQuote(remote)} ]; then
+        printf file
+      else
+        printf missing
+      fi
+    `);
+    if (String(kind.stdout || '').trim() === 'missing') {
+      return res.status(404).json({ error: 'Path does not exist on the HPC account' });
+    }
+
+    const name = requestedName || path.posix.basename(remote).replace(/_/g, ' ') || 'imported project';
+    const project = await workspace.createProject(req, { name, description: 'Imported mapping from existing HPC path' });
+    res.json({ project, imported_path: remote });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+router.get('/:id/files', requireAuth, async (req, res) => {
+  try {
+    const project = await workspace.getProject(req, req.params.id);
+    if (!project) return projectNotFound(res);
+    res.json({ project, tree: await workspace.projectTree(req, project), path: project.project_dir });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+router.post('/:id/upload', requireAuth, upload.array('files', 200), async (req, res) => {
+  try {
+    const project = await workspace.getProject(req, req.params.id);
+    if (!project) return projectNotFound(res);
+    const kind = String(req.query.kind || req.body?.kind || 'auto').toLowerCase();
+    const paths = [].concat(req.body?.paths || []);
+    const saved = [];
+
+    for (let i = 0; i < (req.files || []).length; i++) {
+      const file = req.files[i];
+      const relPath = paths[i] || file.originalname;
+      try {
+        saved.push(await workspace.saveUpload(req, project, file, relPath, kind));
+      } catch (e) {
+        saved.push({ name: file.originalname, folder: kind, error: e.message });
+      }
+    }
+    res.json({ ok: true, project, files: saved, tree: await workspace.projectTree(req, project) });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+router.post('/:id/inputs', requireAuth, express.json(), async (req, res) => {
+  try {
+    const project = await workspace.getProject(req, req.params.id);
+    if (!project) return projectNotFound(res);
+
+    const scriptPath = remoteInputPath(req.user, req.body?.script_path, { required: true, label: 'Runnable file' });
+    const datasetPath = remoteInputPath(req.user, req.body?.dataset_path, { required: true, label: 'Dataset folder' });
+    const venvPath = remoteInputPath(req.user, req.body?.venv_path, { label: 'Virtualenv' });
+    const scriptType = ['python', 'notebook', 'bash'].includes(req.body?.script_type) ? req.body.script_type : '';
+
+    const checks = [
+      [`test -f ${ssh.shellQuote(scriptPath)}`, 'Runnable file does not exist on HPC'],
+      [`test -d ${ssh.shellQuote(datasetPath)}`, 'Dataset folder does not exist on HPC'],
+    ];
+    if (venvPath) checks.push([`test -f ${ssh.shellQuote(path.posix.join(venvPath, 'bin', 'activate'))}`, 'Virtualenv must contain bin/activate']);
+
+    if (!ssh.MOCK) {
+      for (const [command, message] of checks) {
+        const result = await ssh.exec(req, `${command} && echo ok || true`);
+        if (!/ok/.test(result.stdout || '')) return res.status(400).json({ error: message });
+      }
+    }
+
+    const updated = await workspace.updateProjectInputs(req, project.slug, {
+      script_path: scriptPath,
+      dataset_path: datasetPath,
+      venv_path: venvPath,
+      script_type: scriptType,
+    });
+    res.json({ ok: true, project: updated, inputs: updated.inputs });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+router.post('/:id/notebook-inputs', requireAuth, express.json(), async (req, res) => {
+  try {
+    const project = await workspace.getProject(req, req.params.id);
+    if (!project) return projectNotFound(res);
+
+    const scriptPath = remoteInputPath(req.user, req.body?.script_path, { required: true, label: 'Notebook file' });
+    const datasetPath = remoteInputPath(req.user, req.body?.dataset_path, { label: 'Dataset folder' });
+    const venvPath = remoteInputPath(req.user, req.body?.venv_path, { label: 'Virtualenv' });
+
+    if (!/\.ipynb$/i.test(scriptPath)) {
+      return res.status(400).json({ error: 'Notebook input must be an .ipynb file' });
+    }
+
+    const checks = [
+      `test -f ${ssh.shellQuote(scriptPath)} || { echo "Notebook file not found: ${scriptPath}" >&2; exit 2; }`,
+    ];
+    if (datasetPath) checks.push(`test -d ${ssh.shellQuote(datasetPath)} || { echo "Dataset folder not found: ${datasetPath}" >&2; exit 3; }`);
+    if (venvPath) checks.push(`test -f ${ssh.shellQuote(path.posix.join(venvPath, 'bin', 'activate'))} || { echo "Virtualenv activate not found: ${path.posix.join(venvPath, 'bin', 'activate')}" >&2; exit 4; }`);
+
+    const verify = await ssh.exec(req, checks.join('\n'));
+    if (verify.stderr) {
+      return res.status(400).json({ error: verify.stderr.trim() || 'Could not validate notebook inputs' });
+    }
+
+    const updated = await workspace.updateProjectInputs(req, project.slug, {
+      script_path: scriptPath,
+      dataset_path: datasetPath,
+      venv_path: venvPath,
+      script_type: 'notebook',
+    });
+    res.json({ ok: true, project: updated, inputs: updated.inputs });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+router.post('/:id/venv', requireAuth, express.json(), async (req, res) => {
+  try {
+    const project = await workspace.getProject(req, req.params.id);
+    if (!project) return projectNotFound(res);
+    const envName = workspace.cleanSlug(req.body?.name || 'venv');
+    const pythonBin = String(req.body?.python || 'python3').trim();
+    if (!/^(python3?(\.\d+)?)$/.test(pythonBin)) {
+      return res.status(400).json({ error: 'Python command must be python, python3, or python3.x' });
+    }
+    const installCommand = safeInstallCommand(req.body?.install_command);
+    const venvPath = path.posix.join(project.env_dir, envName);
+    if (!workspace.isInside(venvPath, project.env_dir)) return res.status(400).json({ error: 'Invalid virtualenv path' });
+
+    const command = `
+      mkdir -p ${ssh.shellQuote(project.env_dir)}
+      cd ${ssh.shellQuote(project.project_dir)}
+      if [ ! -f ${ssh.shellQuote(path.posix.join(venvPath, 'bin', 'activate'))} ]; then
+        ${pythonBin} -m venv ${ssh.shellQuote(venvPath)}
+      fi
+      . ${ssh.shellQuote(path.posix.join(venvPath, 'bin', 'activate'))}
+      python -m pip install --upgrade pip
+      ${installCommand ? installCommand : 'true'}
+    `;
+    const result = await ssh.exec(req, command, { timeoutMs: 600000 });
+    if (result.stderr && !/successfully installed|requirement already satisfied|notice|warning/i.test(result.stderr)) {
+      return res.status(500).json({ error: result.stderr, output: result.stdout || '' });
+    }
+    res.json({
+      ok: true,
+      name: envName,
+      path: venvPath,
+      output: [result.stdout, result.stderr].filter(Boolean).join('\n'),
+      tree: await workspace.projectTree(req, project),
+    });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+router.post('/:id/unzip', requireAuth, express.json(), async (req, res) => {
+  try {
+    const project = await workspace.getProject(req, req.params.id);
+    if (!project) return projectNotFound(res);
+    const zipInput = String(req.body?.zip_path || '').trim();
+    const destKind = String(req.body?.dest_kind || 'datasets').toLowerCase();
+    const destBase = destKind === 'project' ? project.project_dir : project.dataset_dir;
+    const destInput = String(req.body?.dest_path || '.').trim() || '.';
+    if (!zipInput) return res.status(400).json({ error: 'zip_path is required' });
+
+    const zipPath = zipInput.startsWith('/') || zipInput.startsWith('~/')
+      ? ssh.remoteHomePath(req.user, zipInput)
+      : path.posix.normalize(path.posix.join(destBase, zipInput));
+    const destPath = destInput.startsWith('/') || destInput.startsWith('~/')
+      ? ssh.remoteHomePath(req.user, destInput)
+      : path.posix.normalize(path.posix.join(destBase, destInput));
+    if (!workspace.isInside(zipPath, req.user.home_dir)) return res.status(400).json({ error: 'Zip path must stay inside your HPC home directory' });
+    if (!workspace.isInside(destPath, req.user.home_dir)) return res.status(400).json({ error: 'Destination must stay inside your HPC home directory' });
+    if (!/\.zip$/i.test(zipPath)) return res.status(400).json({ error: 'Only .zip files can be unzipped here' });
+
+    const command = `
+      test -f ${ssh.shellQuote(zipPath)} || { echo "zip file not found: ${zipPath}" >&2; exit 2; }
+      mkdir -p ${ssh.shellQuote(destPath)}
+      if command -v unzip >/dev/null 2>&1; then
+        unzip -o ${ssh.shellQuote(zipPath)} -d ${ssh.shellQuote(destPath)}
+      elif command -v python3 >/dev/null 2>&1; then
+        python3 -m zipfile -e ${ssh.shellQuote(zipPath)} ${ssh.shellQuote(destPath)}
+      else
+        echo "Neither unzip nor python3 is available on this HPC shell." >&2
+        exit 127
+      fi
+    `;
+    const result = await ssh.exec(req, command, { timeoutMs: 120000 });
+    if (result.stderr && !/inflating:|extracting:|Archive:/i.test(result.stdout || '')) {
+      return res.status(500).json({ error: result.stderr, output: result.stdout || '' });
+    }
+    res.json({ ok: true, output: [result.stdout, result.stderr].filter(Boolean).join('\n'), destination: destPath });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+router.delete('/orphan/:slug', requireAuth, async (req, res) => {
+  try {
+    const project = await workspace.getProject(req, req.params.slug);
+    if (!project) return projectNotFound(res);
+    await ssh.exec(req, `rm -rf ${ssh.shellQuote(project.project_dir)}`);
     res.json({ ok: true });
   } catch (e) {
-    res.status(500).json({ error: 'Could not delete folder: ' + e.message });
+    res.status(400).json({ error: e.message });
   }
 });
 
-router.delete('/:id', requireAuth, (req, res) => {
-  const row = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
-  if (!row) return res.status(404).json({ error: 'Not found' });
-
-  db.prepare('DELETE FROM projects WHERE id = ?').run(row.id);
-
-  if (fs.existsSync(row.path)) {
-    try { fs.rmSync(row.path, { recursive: true, force: true }); } catch (e) {
-      console.warn('[projects] Could not delete folder:', e.message);
-    }
+router.delete('/:id', requireAuth, async (req, res) => {
+  try {
+    const project = await workspace.getProject(req, req.params.id);
+    if (!project) return projectNotFound(res);
+    await ssh.exec(req, `rm -rf ${ssh.shellQuote(project.project_dir)}`);
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
   }
-  res.json({ ok: true });
-});
-
-// ---------------------------------------------------------------------------
-// POST /api/projects/:id/upload
-// Accepts multipart with field "files" + optional "paths" for folder uploads.
-// ---------------------------------------------------------------------------
-router.post('/:id/upload', requireAuth, upload.array('files', 200), (req, res) => {
-  const row = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
-  if (!row) return res.status(404).json({ error: 'Not found' });
-
-  const files  = req.files || [];
-  // paths[] mirrors files[] — sent by client for folder uploads (webkitRelativePath)
-  const paths  = [].concat(req.body?.paths || []);
-
-  const saved = [];
-
-  for (let i = 0; i < files.length; i++) {
-    const file     = files[i];
-    const relPath  = paths[i] || file.originalname;
-    const safeName = path.basename(relPath).replace(/[^\w.\- ]+/g, '_').slice(0, 200);
-    const ext      = path.extname(safeName).toLowerCase();
-
-    // ── ZIP ──────────────────────────────────────────────────────────────────
-    if (ext === '.zip') {
-      try {
-        const extracted = extractZip(file.buffer, row.path);
-        saved.push(...extracted);
-      } catch (e) {
-        saved.push({ name: safeName, folder: 'data', error: 'ZIP error: ' + e.message });
-      }
-      continue;
-    }
-
-    // ── Jupyter notebook ──────────────────────────────────────────────────────
-    if (NB_EXTS.has(ext)) {
-      try {
-        fs.writeFileSync(path.join(row.path, 'notebooks', safeName), file.buffer);
-        saved.push({ name: safeName, folder: 'notebooks', size: file.size });
-      } catch (e) {
-        saved.push({ name: safeName, folder: 'notebooks', error: e.message });
-        continue;
-      }
-      try {
-        const pyName    = safeName.replace(/\.ipynb$/i, '.py');
-        const pyContent = notebookToPython(file.buffer);
-        fs.writeFileSync(path.join(row.path, 'code', pyName), pyContent);
-        saved.push({ name: pyName, folder: 'code', size: Buffer.byteLength(pyContent), converted: true });
-      } catch (e) {
-        saved.push({ name: safeName, folder: 'notebooks', error: 'Conversion failed: ' + e.message });
-      }
-      continue;
-    }
-
-    // ── Python file ───────────────────────────────────────────────────────────
-    if (CODE_EXTS.has(ext)) {
-      // Preserve subfolder structure from folder uploads inside code/
-      try {
-        const dest = safeJoin(path.join(row.path, 'code'), relPath);
-        fs.mkdirSync(path.dirname(dest), { recursive: true });
-        fs.writeFileSync(dest, file.buffer);
-        saved.push({ name: safeName, folder: 'code', size: file.size });
-      } catch (e) {
-        saved.push({ name: safeName, folder: 'code', error: e.message });
-      }
-      continue;
-    }
-
-    // ── Everything else → data/ preserving folder structure ──────────────────
-    try {
-      const dest = safeJoin(path.join(row.path, 'data'), relPath);
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.writeFileSync(dest, file.buffer);
-      saved.push({ name: safeName, folder: 'data', size: file.size });
-    } catch (e) {
-      saved.push({ name: safeName, folder: 'data', error: e.message });
-    }
-  }
-
-  res.json({ ok: true, files: saved });
-});
-
-// ---------------------------------------------------------------------------
-// GET /api/projects/:id/files   — reads actual filesystem, recursive
-// ---------------------------------------------------------------------------
-router.get('/:id/files', requireAuth, (req, res) => {
-  const row = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
-  if (!row) return res.status(404).json({ error: 'Not found' });
-
-  const tree = {};
-  for (const sub of SUBFOLDERS) {
-    tree[sub] = walkDir(path.join(row.path, sub));
-  }
-  res.json({ tree, path: row.path });
-});
-
-// ---------------------------------------------------------------------------
-// GET /api/projects/orphan/:slug/files  — file tree for unregistered folder
-// ---------------------------------------------------------------------------
-router.get('/orphan/:slug/files', requireAuth, (req, res) => {
-  const slug     = req.params.slug.replace(/[^a-zA-Z0-9_\-\.]/g, '');
-  const projPath = path.join(hpcWebDir(req.user), slug);
-  if (!fs.existsSync(projPath)) return res.status(404).json({ error: 'Not found' });
-
-  const tree = {};
-  for (const sub of SUBFOLDERS) {
-    tree[sub] = walkDir(path.join(projPath, sub));
-  }
-  res.json({ tree, path: projPath });
 });
 
 module.exports = router;

@@ -39,6 +39,29 @@
     .text-slate-400 { color: #6b7280 !important; }
     .text-slate-500 { color: #9ca3af !important; }
 
+    /* Light-theme ink buttons: pale background needs dark text. */
+    .bg-ink-700.text-white,
+    .bg-ink-600.text-white,
+    .hover\:bg-ink-600:hover.text-white,
+    .hover\:bg-ink-700:hover.text-white {
+      color: #374151 !important;
+    }
+    button.bg-ink-700,
+    a.bg-ink-700 {
+      border: 1px solid #e5e7eb;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    button.bg-ink-700:hover,
+    a.bg-ink-700:hover {
+      background: #eef2ff !important;
+      border-color: #c7d2fe;
+      color: #3730a3 !important;
+    }
+    button:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
+    }
+
     /* Status badges – light-theme friendly */
     .status-R { background:#dcfce7; color:#16a34a; border-color:#86efac; }
     .status-Q { background:#fef9c3; color:#b45309; border-color:#fde68a; }
@@ -63,16 +86,28 @@
   <% if (user) { %>
     <%- include('partials/navbar', { user, active: typeof active !== 'undefined' ? active : '', unread: typeof unread !== 'undefined' ? unread : 0 }) %>
   <% } %>
+  <% if (typeof useMockPbs !== 'undefined' && useMockPbs) { %>
+    <div class="bg-amber-50 border-b border-amber-200 text-amber-900">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-2 text-sm">
+        Mock SSH mode is enabled. Login, terminal, qstat, qsub, qdel, and pbsnodes use canned development output.
+      </div>
+    </div>
+  <% } %>
+  <% if (user) { %>
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    window.__USER__ = <%- JSON.stringify({ id: user.id, username: user.username, hpc_username: user.hpc_username, ssh_host: user.ssh_host }) %>;
+    window.__SOCKET__ = window.__SOCKET__ || io();
+  </script>
+  <% } %>
   <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
     <%- body %>
   </main>
 
   <% if (user) { %>
-  <script src="/socket.io/socket.io.js"></script>
+  <div id="toast-host" class="fixed bottom-4 right-4 flex flex-col gap-2 z-50"></div>
   <script>
-    window.__USER__ = <%- JSON.stringify({ id: user.id, username: user.username, hpc_username: user.hpc_username }) %>;
-    window.__SOCKET__ = io();
-    window.__SOCKET__.on('notification', (n) => {
+    window.__SOCKET__?.on('notification', (n) => {
       const badge = document.getElementById('notif-badge');
       if (badge) {
         const cur = parseInt(badge.textContent || '0', 10) || 0;
@@ -92,7 +127,6 @@
       setTimeout(() => { el.style.opacity='0'; el.style.transition='opacity .4s'; setTimeout(() => el.remove(), 400); }, 5000);
     }
   </script>
-  <div id="toast-host" class="fixed bottom-4 right-4 flex flex-col gap-2 z-50"></div>
   <% } %>
 </body>
 </html>

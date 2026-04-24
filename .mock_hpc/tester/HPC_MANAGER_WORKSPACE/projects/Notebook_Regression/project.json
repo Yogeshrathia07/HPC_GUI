@@ -1,0 +1,24 @@
+{
+  "name": "Notebook Regression",
+  "slug": "Notebook_Regression",
+  "description": "test project",
+  "workspace_dir": "/home/tester/HPC_MANAGER_WORKSPACE",
+  "project_dir": "/home/tester/HPC_MANAGER_WORKSPACE/projects/Notebook_Regression",
+  "code_dir": "/home/tester/HPC_MANAGER_WORKSPACE/projects/Notebook_Regression/code",
+  "dataset_dir": "/home/tester/HPC_MANAGER_WORKSPACE/datasets/Notebook_Regression",
+  "notebook_dir": "/home/tester/HPC_MANAGER_WORKSPACE/notebooks/Notebook_Regression",
+  "env_dir": "/home/tester/HPC_MANAGER_WORKSPACE/env/Notebook_Regression",
+  "configs_dir": "/home/tester/HPC_MANAGER_WORKSPACE/projects/Notebook_Regression/configs",
+  "logs_dir": "/home/tester/HPC_MANAGER_WORKSPACE/projects/Notebook_Regression/logs",
+  "outputs_dir": "/home/tester/HPC_MANAGER_WORKSPACE/projects/Notebook_Regression/outputs",
+  "sessions_dir": "/home/tester/HPC_MANAGER_WORKSPACE/projects/Notebook_Regression/sessions",
+  "created_by": "tester",
+  "updated_at": "2026-04-23T17:59:09.650Z",
+  "inputs": {
+    "script_path": "/home/tester/HPC_MANAGER_WORKSPACE/notebooks/Notebook_Regression/Analysis_Notebook.ipynb",
+    "dataset_path": "/home/tester/HPC_MANAGER_WORKSPACE/datasets/Notebook_Regression/datasetA",
+    "venv_path": "/home/tester/research/tumor_env",
+    "script_type": "notebook",
+    "updated_at": "2026-04-23T17:59:09.650Z"
+  }
+}

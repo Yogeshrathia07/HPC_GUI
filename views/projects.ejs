@@ -4,7 +4,7 @@
   <div class="flex items-center justify-between">
     <div>
       <h1 class="text-2xl font-bold text-gray-900">Projects</h1>
-      <p class="text-sm text-gray-500 mt-0.5">All folders live inside <span class="mono bg-gray-100 px-1.5 py-0.5 rounded text-gray-700" id="hpc-web-dir">HPC_WEB/</span></p>
+      <p class="text-sm text-gray-500 mt-0.5">Projects are mapped inside <span class="mono bg-gray-100 px-1.5 py-0.5 rounded text-gray-700" id="hpc-web-dir">HPC_MANAGER_WORKSPACE/</span></p>
     </div>
     <button id="btn-new-project"
       class="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition shadow-sm">
@@ -13,6 +13,30 @@
       </svg>
       New Project
     </button>
+  </div>
+
+  <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+    <div class="flex items-start justify-between gap-4 flex-wrap mb-4">
+      <div>
+        <h2 class="font-semibold text-gray-900">Register Existing HPC Files</h2>
+        <p class="text-sm text-gray-500 mt-0.5">Already uploaded code or data somewhere in your HPC home? Register a project mapping, then use Submit to select runnable files and datasets.</p>
+      </div>
+    </div>
+    <div class="grid lg:grid-cols-12 gap-3">
+      <input id="import-path-input" placeholder="/home/yogesh.rathia/my_existing_project or ~/work/train.ipynb"
+        class="lg:col-span-5 px-3 py-2 rounded-lg border border-gray-200 bg-gray-50 text-sm mono focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+      <button onclick="openHpcBrowser('import-path-input')"
+        class="lg:col-span-1 px-3 py-2 rounded-lg border border-gray-200 bg-white text-sm font-medium text-gray-700 hover:bg-gray-50">
+        Browse
+      </button>
+      <input id="import-name-input" placeholder="Project name (optional)"
+        class="lg:col-span-3 px-3 py-2 rounded-lg border border-gray-200 bg-gray-50 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+      <button onclick="importExistingPath()"
+        class="lg:col-span-3 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition">
+        Register path
+      </button>
+    </div>
+    <div id="import-path-status" class="text-xs text-gray-400 mt-2">New projects are stored as folders and project.json files inside the HPC workspace.</div>
   </div>
 
   <!-- Project cards grid -->
@@ -97,14 +121,42 @@
   </div>
 </div>
 
+<!-- HPC path browser -->
+<div id="hpc-browser-modal" class="hidden fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[82vh] flex flex-col overflow-hidden">
+    <div class="px-5 py-4 border-b border-gray-200 flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <h2 class="text-lg font-semibold text-gray-900">Select HPC Folder or File</h2>
+        <div id="hpc-browser-path" class="mono text-xs text-gray-400 truncate mt-0.5">.</div>
+      </div>
+      <button onclick="closeHpcBrowser()" class="px-3 py-1.5 rounded-lg border border-gray-200 text-sm text-gray-600 hover:bg-gray-50">Close</button>
+    </div>
+    <div class="px-5 py-3 border-b border-gray-100 flex items-center gap-2">
+      <button onclick="browseHpcPath(browserParentPath())"
+        class="px-3 py-2 rounded-lg border border-gray-200 bg-white text-sm text-gray-700 hover:bg-gray-50">
+        Up
+      </button>
+      <button onclick="useBrowserCurrentFolder()"
+        class="px-3 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700">
+        Use this folder
+      </button>
+      <span class="text-xs text-gray-400">Choose a folder, or click Select on a file such as .py, .ipynb, .zip, or dataset.</span>
+    </div>
+    <div id="hpc-browser-list" class="overflow-auto p-4 space-y-2">
+      <div class="text-sm text-gray-400">Loading...</div>
+    </div>
+  </div>
+</div>
+
 <script>
 let _projects  = [];
 let _selected  = null;
 let _deleteId  = null;
 let _deleteSlug = null; // for orphan delete
+const HPC_LOGIN = <%- JSON.stringify(`${user.hpc_username}@${user.ssh_host || 'hpc-host'}`) %>;
 
-const FOLDER_ICONS  = { code:'🐍', notebooks:'📓', data:'🗂️', logs:'📋' };
-const FOLDER_LABELS = { code:'Code', notebooks:'Notebooks', data:'Data', logs:'Logs' };
+const FOLDER_ICONS  = { files:'📄', code:'🐍', notebooks:'📓', data:'🗂️', logs:'📋' };
+const FOLDER_LABELS = { files:'Files', code:'Code', notebooks:'Notebooks', data:'Data', logs:'Logs' };
 const FILE_ICONS    = {
   py:'🐍', ipynb:'📓', csv:'📊', tsv:'📊', json:'{}', jsonl:'{}',
   h5:'🔢', hdf5:'🔢', pkl:'🥒', pickle:'🥒', npy:'🔢', npz:'🔢',
@@ -130,6 +182,113 @@ function folderPreview(name) {
   return name.trim().replace(/[<>:"/\\|?*]+/g, '').replace(/\s+/g, '_').replace(/^_+|_+$/, '').slice(0, 80) || 'project';
 }
 
+let _browserTargetInput = 'import-path-input';
+let _browserPath = '.';
+
+function openHpcBrowser(targetInputId = 'import-path-input') {
+  _browserTargetInput = targetInputId;
+  document.getElementById('hpc-browser-modal').classList.remove('hidden');
+  const current = document.getElementById(targetInputId)?.value.trim();
+  browseHpcPath(current || '.');
+}
+
+function closeHpcBrowser() {
+  document.getElementById('hpc-browser-modal').classList.add('hidden');
+}
+
+function browserParentPath() {
+  if (!_browserPath || _browserPath === '.') return '.';
+  const clean = _browserPath.replace(/\/+$/, '');
+  const parent = clean.split('/').slice(0, -1).join('/');
+  return parent || '.';
+}
+
+async function browseHpcPath(nextPath = '.') {
+  const list = document.getElementById('hpc-browser-list');
+  const label = document.getElementById('hpc-browser-path');
+  list.innerHTML = '<div class="text-sm text-gray-400">Loading...</div>';
+  try {
+    const r = await fetch('/api/files/list?path=' + encodeURIComponent(nextPath || '.'));
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Could not list path');
+    _browserPath = data.path || '.';
+    label.textContent = data.abs || data.path || '.';
+    const entries = data.entries || [];
+    if (entries.length === 0) {
+      list.innerHTML = '<div class="text-sm text-gray-400 py-8 text-center">No visible files or folders here.</div>';
+      return;
+    }
+    list.innerHTML = entries.map(entry => {
+      const isDir = entry.type === 'dir';
+      return `
+        <div class="flex items-center gap-3 border border-gray-200 rounded-lg px-3 py-2 hover:border-indigo-200 hover:bg-indigo-50/30">
+          <button class="min-w-0 flex-1 text-left" onclick="${isDir ? `browseHpcPath('${escapeJs(entry.rel_path)}')` : `selectBrowserPath('${escapeJs(entry.rel_path)}')`}">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-lg">${isDir ? 'folder' : fileIcon(entry.name)}</span>
+              <span class="text-sm font-medium ${isDir ? 'text-indigo-700' : 'text-gray-800'} truncate">${escapeHtml(entry.name)}</span>
+            </div>
+            <div class="mono text-[11px] text-gray-400 truncate">${escapeHtml(entry.rel_path || entry.name)}</div>
+          </button>
+          ${isDir ? `<button onclick="selectBrowserPath('${escapeJs(entry.rel_path)}')" class="px-2.5 py-1.5 rounded-md border border-gray-200 bg-white text-xs text-gray-600 hover:bg-gray-50">Select folder</button>` : ''}
+          <button onclick="selectBrowserPath('${escapeJs(entry.rel_path)}')" class="px-2.5 py-1.5 rounded-md bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700">Select</button>
+        </div>`;
+    }).join('');
+  } catch (e) {
+    label.textContent = nextPath || '.';
+    list.innerHTML = `<div class="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">${escapeHtml(e.message)}</div>`;
+  }
+}
+
+function useBrowserCurrentFolder() {
+  selectBrowserPath(_browserPath || '.');
+}
+
+function selectBrowserPath(relPath) {
+  document.getElementById(_browserTargetInput).value = relPath || '.';
+  closeHpcBrowser();
+}
+
+async function importExistingPath() {
+  const pathInput = document.getElementById('import-path-input');
+  const nameInput = document.getElementById('import-name-input');
+  const status = document.getElementById('import-path-status');
+  const remotePath = pathInput.value.trim();
+  if (!remotePath) {
+    status.textContent = 'Select a folder/file first.';
+    status.className = 'text-xs text-red-600 mt-2';
+    return;
+  }
+
+  status.textContent = 'Registering existing path...';
+  status.className = 'text-xs text-gray-500 mt-2';
+  const r = await fetch('/api/projects/import-path', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path: remotePath, name: nameInput.value.trim() || undefined }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    status.textContent = data.error || 'Could not register path';
+    status.className = 'text-xs text-red-600 mt-2';
+    return;
+  }
+  status.textContent = data.already_exists ? 'That path is already registered.' : 'Path registered. Project list refreshed.';
+  status.className = 'text-xs text-green-600 mt-2';
+  pathInput.value = '';
+  nameInput.value = '';
+  await loadProjects();
+  const proj = _projects.find(p => p.id === data.project.id);
+  if (proj) selectProject(proj);
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+}
+
+function escapeJs(value) {
+  return String(value ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '');
+}
+
 // ── Load projects ─────────────────────────────────────────────────────────────
 async function loadProjects() {
   const r = await fetch('/api/projects');
@@ -153,7 +312,7 @@ async function loadProjects() {
 
 function totalFiles(fc) {
   if (!fc) return 0;
-  return (fc.code || 0) + (fc.notebooks || 0) + (fc.data || 0) + (fc.logs || 0);
+  return Object.values(fc).reduce((sum, n) => sum + (Number(n) || 0), 0);
 }
 
 function renderGrid() {
@@ -198,6 +357,7 @@ function renderGrid() {
           ${fc.notebooks > 0 ? `<span class="text-xs bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full border border-indigo-200">📓 ${fc.notebooks}</span>` : ''}
           ${fc.data      > 0 ? `<span class="text-xs bg-orange-50 text-orange-700 px-2 py-0.5 rounded-full border border-orange-200">🗂️ ${fc.data}</span>` : ''}
           ${fc.logs      > 0 ? `<span class="text-xs bg-gray-50 text-gray-500 px-2 py-0.5 rounded-full border border-gray-200">📋 ${fc.logs}</span>` : ''}
+          ${fc.files     > 0 ? `<span class="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full border border-blue-200">📄 ${fc.files}</span>` : ''}
           ${total === 0  ? '<span class="text-xs text-gray-400">No files yet</span>' : ''}
         </div>
 
@@ -224,6 +384,7 @@ function selectProject(p) {
 async function loadDetail(proj) {
   const panel    = document.getElementById('project-detail');
   const isOrphan = proj.status === 'orphan';
+  const projArg = JSON.stringify(proj.id).replace(/"/g, '&quot;');
 
   panel.innerHTML = `
     <div class="flex items-center justify-between px-5 py-4 border-b border-gray-200 bg-gray-50">
@@ -269,7 +430,7 @@ async function loadDetail(proj) {
              onclick="document.getElementById('file-input-${proj.id}').click()"
              ondragover="event.preventDefault();this.classList.add('border-indigo-500','bg-indigo-50')"
              ondragleave="this.classList.remove('border-indigo-500','bg-indigo-50')"
-             ondrop="handleDrop(event,${proj.id},false)">
+             ondrop="handleDrop(event,${projArg},false)">
           <div class="text-3xl mb-1">📄</div>
           <div class="text-sm font-semibold text-gray-700">Upload Files</div>
           <div class="text-xs text-gray-400 mt-1">
@@ -280,7 +441,7 @@ async function loadDetail(proj) {
           </div>
           <input id="file-input-${proj.id}" type="file" multiple class="hidden"
             accept=".py,.ipynb,.csv,.tsv,.json,.jsonl,.h5,.hdf5,.pkl,.pickle,.npy,.npz,.parquet,.xlsx,.xls,.txt,.zip,.tar,.gz,.jpg,.jpeg,.png"
-            onchange="uploadFiles(${proj.id},this.files,[])" />
+            onchange="uploadFiles(${projArg},this.files,[])" />
         </div>
 
         <!-- Upload folder -->
@@ -290,15 +451,42 @@ async function loadDetail(proj) {
              onclick="document.getElementById('folder-input-${proj.id}').click()"
              ondragover="event.preventDefault();this.classList.add('border-violet-500','bg-violet-50')"
              ondragleave="this.classList.remove('border-violet-500','bg-violet-50')"
-             ondrop="handleDrop(event,${proj.id},true)">
+             ondrop="handleDrop(event,${projArg},true)">
           <div class="text-3xl mb-1">📂</div>
           <div class="text-sm font-semibold text-gray-700">Upload Folder</div>
           <div class="text-xs text-gray-400 mt-1">Select an entire folder — structure is preserved</div>
           <input id="folder-input-${proj.id}" type="file" multiple class="hidden" webkitdirectory
-            onchange="handleFolderInput(${proj.id},this)" />
+            onchange="handleFolderInput(${projArg},this)" />
         </div>
       </div>
       <div id="upload-progress-${proj.id}" class="space-y-1.5"></div>
+    </div>` : ''}
+
+    ${!isOrphan ? `
+    <div class="border-b border-gray-200 bg-white p-5">
+      <div class="grid lg:grid-cols-2 gap-4">
+        <div>
+          <h3 class="text-sm font-semibold text-gray-800 mb-2">Upload From Your Drive With Terminal</h3>
+          <pre class="mono text-xs bg-gray-50 border border-gray-200 rounded-lg p-3 overflow-auto text-gray-700">scp -r "C:\\path\\your_folder" ${HPC_LOGIN}:${proj.path}/
+scp "C:\\path\\dataset.zip" ${HPC_LOGIN}:${proj.path}/
+ssh ${HPC_LOGIN} "cd ${proj.path} && unzip -o dataset.zip"</pre>
+          <div class="text-xs text-gray-400 mt-2">The web upload also extracts .zip files automatically when you drop them here.</div>
+        </div>
+        <div>
+          <h3 class="text-sm font-semibold text-gray-800 mb-2">Unzip Existing Remote ZIP</h3>
+          <div class="grid gap-2">
+            <input id="unzip-zip-${proj.id}" placeholder="dataset.zip or ~/downloads/dataset.zip"
+              class="px-3 py-2 rounded-lg border border-gray-200 bg-gray-50 text-sm mono focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+            <input id="unzip-dest-${proj.id}" value="."
+              class="px-3 py-2 rounded-lg border border-gray-200 bg-gray-50 text-sm mono focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+            <button onclick="unzipProject(${projArg})"
+              class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition">
+              Unzip into project
+            </button>
+          </div>
+          <div id="unzip-status-${proj.id}" class="text-xs text-gray-400 mt-2">Destination must stay inside this project folder.</div>
+        </div>
+      </div>
     </div>` : ''}
 
     <!-- File tree -->
@@ -308,7 +496,7 @@ async function loadDetail(proj) {
 
   const treeId = proj.id ?? proj.slug;
   const url    = proj.id
-    ? `/api/projects/${proj.id}/files`
+    ? `/api/projects/${encodeURIComponent(proj.id)}/files`
     : `/api/projects/orphan/${proj.slug}/files`;
   loadFileTree(treeId, url);
 }
@@ -430,7 +618,7 @@ async function uploadFiles(id, fileList, pathList) {
   }
 
   try {
-    const r    = await fetch('/api/projects/' + id + '/upload', { method:'POST', body:form });
+    const r    = await fetch('/api/projects/' + encodeURIComponent(id) + '/upload', { method:'POST', body:form });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || 'Upload failed');
 
@@ -449,7 +637,7 @@ async function uploadFiles(id, fileList, pathList) {
 
     // Refresh file tree
     const proj = _projects.find(p => p.id === id);
-    if (proj) loadFileTree(id, `/api/projects/${id}/files`);
+    if (proj) loadFileTree(id, `/api/projects/${encodeURIComponent(id)}/files`);
     loadProjects(); // refresh file counts in cards
   } catch (e) {
     progress.innerHTML = `<div class="text-xs text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded-lg">✗ ${e.message}</div>`;
@@ -457,6 +645,35 @@ async function uploadFiles(id, fileList, pathList) {
 }
 
 // ── Register orphan ───────────────────────────────────────────────────────────
+async function unzipProject(id) {
+  const zip = document.getElementById('unzip-zip-' + id).value.trim();
+  const dest = document.getElementById('unzip-dest-' + id).value.trim() || '.';
+  const status = document.getElementById('unzip-status-' + id);
+  if (!zip) {
+    status.textContent = 'Enter or paste a ZIP path first.';
+    status.className = 'text-xs text-red-600 mt-2';
+    return;
+  }
+
+  status.textContent = 'Unzipping on HPC...';
+  status.className = 'text-xs text-gray-500 mt-2';
+  const r = await fetch('/api/projects/' + encodeURIComponent(id) + '/unzip', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ zip_path: zip, dest_path: dest }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    status.textContent = data.error || 'Unzip failed';
+    status.className = 'text-xs text-red-600 mt-2';
+    return;
+  }
+  status.textContent = 'Unzipped into ' + (data.destination || 'project folder');
+  status.className = 'text-xs text-green-600 mt-2';
+  loadFileTree(id, `/api/projects/${encodeURIComponent(id)}/files`);
+  loadProjects();
+}
+
 async function registerOrphan(slug, name) {
   const r    = await fetch('/api/projects/register', {
     method:  'POST',
@@ -501,7 +718,7 @@ document.getElementById('btn-delete-confirm').addEventListener('click', async ()
 });
 
 // Close modals on backdrop click
-['new-project-modal','delete-modal'].forEach(id => {
+['new-project-modal','delete-modal','hpc-browser-modal'].forEach(id => {
   document.getElementById(id).addEventListener('click', function(e) {
     if (e.target === this) this.querySelector('button[id$="-cancel"],button[id$="-cancel-modal"]')?.click();
   });

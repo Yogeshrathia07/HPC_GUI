@@ -1,0 +1,450 @@
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css" />
+<script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xterm-addon-web-links@0.9.0/lib/xterm-addon-web-links.js"></script>
+
+<style>
+  .terminal-frame { background: #0f172a; }
+  .terminal-frame .xterm { height: 100%; padding: 12px; }
+  .terminal-frame .xterm-viewport { background: #0f172a !important; }
+  .terminal-frame .xterm-screen { background: #0f172a !important; }
+  .terminal-frame .xterm-viewport::-webkit-scrollbar { width: 8px; }
+  .terminal-frame .xterm-viewport::-webkit-scrollbar-thumb { background: #475569; border-radius: 999px; }
+  .snapshot-row + .snapshot-row { border-top: 1px solid #e5e7eb; }
+</style>
+
+<div class="space-y-4">
+  <div class="flex items-start justify-between gap-4 flex-wrap">
+    <div>
+      <h1 class="text-2xl font-semibold text-gray-900">HPC Terminal</h1>
+      <p class="text-sm text-gray-500 mt-1">
+        <span class="mono text-gray-700"><%= user.hpc_username %>@<%= user.ssh_host || 'hpc' %></span>
+      </p>
+    </div>
+    <div class="flex items-center gap-2 flex-wrap">
+      <button onclick="clearTerminal()"
+        class="px-3 py-2 rounded-md border border-gray-200 bg-white text-sm font-medium text-gray-600 hover:bg-gray-50">
+        Clear
+      </button>
+      <button onclick="reloadTerminal()"
+        class="px-3 py-2 rounded-md border border-gray-200 bg-white text-sm font-medium text-gray-600 hover:bg-gray-50">
+        Reconnect
+      </button>
+      <button onclick="refreshSnapshot()"
+        class="px-3 py-2 rounded-md bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700">
+        Refresh data
+      </button>
+      <button onclick="disconnectHpc()"
+        class="px-3 py-2 rounded-md border border-red-200 bg-red-50 text-sm font-medium text-red-700 hover:bg-red-100">
+        Disconnect
+      </button>
+    </div>
+  </div>
+
+  <div class="grid xl:grid-cols-12 gap-4 items-start">
+    <section class="xl:col-span-8 bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
+      <div class="px-4 py-3 border-b border-gray-200 flex items-center justify-between gap-3 flex-wrap">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="terminal-status-dot" class="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0"></span>
+          <span id="terminal-status" class="text-sm font-medium text-gray-700 truncate">Connecting...</span>
+        </div>
+        <span id="terminal-size" class="mono text-xs text-gray-400">-- x --</span>
+      </div>
+      <div id="terminal-shell" class="terminal-frame h-[72vh] min-h-[520px]">
+        <div id="terminal" class="h-full w-full"></div>
+      </div>
+    </section>
+
+    <aside class="xl:col-span-4 bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
+      <div class="px-4 py-3 border-b border-gray-200 flex items-center justify-between gap-3">
+        <div>
+          <h2 class="font-semibold text-gray-900">Live HPC Snapshot</h2>
+          <p id="snapshot-status" class="text-xs text-gray-400 mt-0.5">Not loaded yet</p>
+        </div>
+        <button onclick="refreshSnapshot()"
+          class="px-2.5 py-1.5 rounded-md border border-gray-200 text-xs font-medium text-gray-600 hover:bg-gray-50">
+          Run now
+        </button>
+      </div>
+
+      <div class="snapshot-row p-4">
+        <div class="flex items-center justify-between gap-3 mb-3">
+          <h3 class="text-sm font-semibold text-gray-800">GPU and Queue</h3>
+          <a href="/cluster" class="text-xs text-indigo-600 hover:underline">Open cluster</a>
+        </div>
+        <div id="snapshot-gpu" class="text-sm text-gray-500">Waiting for data...</div>
+      </div>
+
+      <div class="snapshot-row p-4">
+        <div class="flex items-center justify-between gap-3 mb-3">
+          <h3 class="text-sm font-semibold text-gray-800">My Jobs</h3>
+          <a href="/jobs" class="text-xs text-indigo-600 hover:underline">Open jobs</a>
+        </div>
+        <div id="snapshot-jobs" class="text-sm text-gray-500">Waiting for data...</div>
+      </div>
+
+      <div class="snapshot-row p-4">
+        <div class="flex items-center justify-between gap-3 mb-3">
+          <h3 class="text-sm font-semibold text-gray-800">Files</h3>
+          <a href="/files" class="text-xs text-indigo-600 hover:underline">Open files</a>
+        </div>
+        <div class="flex gap-2 mb-3">
+          <input id="snapshot-path" value="."
+            class="flex-1 min-w-0 px-3 py-2 rounded-md border border-gray-200 bg-gray-50 text-sm mono focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+          <button onclick="refreshSnapshot()"
+            class="px-3 py-2 rounded-md border border-gray-200 bg-white text-sm font-medium text-gray-600 hover:bg-gray-50">
+            List
+          </button>
+        </div>
+        <div id="snapshot-files" class="text-sm text-gray-500">Waiting for data...</div>
+      </div>
+
+      <div class="snapshot-row p-4">
+        <div class="flex items-center justify-between gap-3 mb-3">
+          <h3 class="text-sm font-semibold text-gray-800">Projects</h3>
+          <a href="/projects" class="text-xs text-indigo-600 hover:underline">Open projects</a>
+        </div>
+        <div id="snapshot-projects" class="text-sm text-gray-500">Waiting for data...</div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+const terminalSocket = window.__SOCKET__;
+const terminalStatus = document.getElementById('terminal-status');
+const terminalDot = document.getElementById('terminal-status-dot');
+const terminalSize = document.getElementById('terminal-size');
+const terminalElement = document.getElementById('terminal');
+const terminalShell = document.getElementById('terminal-shell');
+let fitAddon = null;
+let term = null;
+let terminalStarted = false;
+let snapshotTimer = null;
+
+function setTerminalState(label, colorClass) {
+  terminalStatus.textContent = label;
+  terminalDot.className = 'w-2.5 h-2.5 rounded-full shrink-0 ' + colorClass;
+}
+
+function bootTerminal() {
+  if (!window.Terminal) {
+    terminalElement.innerHTML = '<div class="p-4 text-sm text-red-200">Terminal package failed to load.</div>';
+    setTerminalState('Terminal package failed', 'bg-red-500');
+    return;
+  }
+
+  term = new Terminal({
+    cursorBlink: true,
+    cursorStyle: 'block',
+    convertEol: false,
+    fontFamily: 'JetBrains Mono, ui-monospace, monospace',
+    fontSize: 13,
+    lineHeight: 1.18,
+    scrollback: 8000,
+    allowProposedApi: false,
+    theme: {
+      background: '#0f172a',
+      foreground: '#e5e7eb',
+      cursor: '#f8fafc',
+      selectionBackground: '#334155',
+      black: '#020617',
+      red: '#ef4444',
+      green: '#22c55e',
+      yellow: '#f59e0b',
+      blue: '#60a5fa',
+      magenta: '#a78bfa',
+      cyan: '#22d3ee',
+      white: '#f8fafc',
+      brightBlack: '#64748b',
+      brightRed: '#f87171',
+      brightGreen: '#4ade80',
+      brightYellow: '#fbbf24',
+      brightBlue: '#93c5fd',
+      brightMagenta: '#c4b5fd',
+      brightCyan: '#67e8f9',
+      brightWhite: '#ffffff',
+    },
+  });
+
+  const FitAddonCtor = window.FitAddon && window.FitAddon.FitAddon;
+  if (FitAddonCtor) {
+    fitAddon = new FitAddonCtor();
+    term.loadAddon(fitAddon);
+  }
+
+  const WebLinksCtor = window.WebLinksAddon && window.WebLinksAddon.WebLinksAddon;
+  if (WebLinksCtor) term.loadAddon(new WebLinksCtor());
+
+  term.open(terminalElement);
+  term.focus();
+  fitTerminal();
+  bindTerminalInput();
+  startTerminalShell();
+}
+
+function bindTerminalInput() {
+  term.onData((data) => {
+    terminalSocket?.emit('terminal:input', data);
+    if (data.includes('\r') || data.includes('\n')) scheduleSnapshotRefresh(800);
+  });
+
+  term.attachCustomKeyEventHandler((event) => {
+    if (event.type !== 'keydown') return true;
+
+    if (event.ctrlKey && event.shiftKey && event.code === 'KeyC') {
+      const selected = term.getSelection();
+      if (selected && navigator.clipboard) navigator.clipboard.writeText(selected).catch(() => {});
+      return false;
+    }
+
+    if (event.ctrlKey && event.shiftKey && event.code === 'KeyV') {
+      if (navigator.clipboard) {
+        navigator.clipboard.readText()
+          .then(text => { if (text) terminalSocket?.emit('terminal:input', text); })
+          .catch(() => {});
+      }
+      return false;
+    }
+
+    return true;
+  });
+
+  terminalShell.addEventListener('paste', (event) => {
+    const text = event.clipboardData?.getData('text');
+    if (!text) return;
+    event.preventDefault();
+    terminalSocket?.emit('terminal:input', text);
+  });
+}
+
+function fitTerminal() {
+  if (!term || !fitAddon) return;
+  try {
+    fitAddon.fit();
+    terminalSize.textContent = `${term.cols} x ${term.rows}`;
+    terminalSocket?.emit('terminal:resize', { cols: term.cols, rows: term.rows });
+  } catch (e) {
+    terminalSize.textContent = '-- x --';
+  }
+}
+
+function startTerminalShell() {
+  if (terminalStarted || !terminalSocket) return;
+  terminalStarted = true;
+  setTerminalState('Connected', 'bg-green-500');
+  terminalSocket.emit('terminal:start', { cols: term?.cols || 120, rows: term?.rows || 34 });
+}
+
+function clearTerminal() {
+  term?.clear();
+  term?.focus();
+}
+
+function reloadTerminal() {
+  window.location.reload();
+}
+
+function scheduleSnapshotRefresh(delay = 600) {
+  clearTimeout(snapshotTimer);
+  snapshotTimer = setTimeout(refreshSnapshot, delay);
+}
+
+function metric(label, value, tone = 'text-gray-900') {
+  return `
+    <div class="bg-gray-50 rounded-md px-3 py-2 min-w-0">
+      <div class="text-xs text-gray-400">${label}</div>
+      <div class="text-lg font-semibold ${tone} truncate">${value}</div>
+    </div>`;
+}
+
+async function fetchJson(url) {
+  const response = await fetch(url, { cache: 'no-store' });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.error || `Request failed: ${response.status}`);
+  return body;
+}
+
+async function postJson(url) {
+  const response = await fetch(url, { method: 'POST', cache: 'no-store' });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.error || `Request failed: ${response.status}`);
+  return body;
+}
+
+async function refreshSnapshot() {
+  const status = document.getElementById('snapshot-status');
+  const pathInput = document.getElementById('snapshot-path');
+  const pathValue = pathInput.value.trim() || '.';
+  status.textContent = 'Loading...';
+
+  const [summary, jobs, files, projects] = await Promise.allSettled([
+    postJson('/api/cluster/sync'),
+    fetchJson('/api/jobs'),
+    fetchJson('/api/files/list?path=' + encodeURIComponent(pathValue)),
+    fetchJson('/api/projects'),
+  ]);
+
+  renderGpuSnapshot(summary);
+  renderJobsSnapshot(jobs);
+  renderFilesSnapshot(files);
+  renderProjectsSnapshot(projects);
+  status.textContent = 'Loaded ' + new Date().toLocaleTimeString();
+}
+
+function renderGpuSnapshot(result) {
+  const host = document.getElementById('snapshot-gpu');
+  if (result.status !== 'fulfilled') {
+    host.innerHTML = `<div class="text-red-600">${escapeHtml(result.reason.message)}</div>`;
+    return;
+  }
+  const s = result.value;
+  const summary = s.summary || s;
+  const totalGpu = s.total_gpus || 0;
+  const usedGpu = summary.used_gpus || 0;
+  const freeGpu = summary.free_gpus || 0;
+  const totalCpu = summary.total_cpus || 0;
+  const usedCpu = summary.used_cpus || 0;
+  host.innerHTML = `
+    <div class="grid grid-cols-3 gap-2 mb-3">
+      ${metric('Free GPU', freeGpu, freeGpu > 0 ? 'text-green-700' : 'text-red-700')}
+      ${metric('Used GPU', usedGpu)}
+      ${metric('Total GPU', summary.total_gpus || 0)}
+    </div>
+    <div class="grid grid-cols-2 gap-2">
+      ${metric('CPU used', `${usedCpu}/${totalCpu}`)}
+      ${metric('Queue', `R ${summary.running || 0} / Q ${summary.queued || 0}`)}
+    </div>`;
+}
+
+function renderJobsSnapshot(result) {
+  const host = document.getElementById('snapshot-jobs');
+  if (result.status !== 'fulfilled') {
+    host.innerHTML = `<div class="text-red-600">${escapeHtml(result.reason.message)}</div>`;
+    return;
+  }
+  const jobs = result.value.jobs || [];
+  if (jobs.length === 0) {
+    host.innerHTML = '<div class="text-gray-400">No current jobs.</div>';
+    return;
+  }
+  const running = jobs.filter(j => j.status === 'R').length;
+  const queued = jobs.filter(j => j.status === 'Q').length;
+  host.innerHTML = `
+    <div class="flex items-center gap-2 text-xs mb-3">
+      <span class="px-2 py-1 rounded-md bg-green-50 text-green-700 border border-green-200">Running ${running}</span>
+      <span class="px-2 py-1 rounded-md bg-amber-50 text-amber-700 border border-amber-200">Queued ${queued}</span>
+    </div>
+    <div class="space-y-2">
+      ${jobs.slice(0, 6).map(job => `
+        <div class="flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="mono text-xs text-gray-700 truncate">${escapeHtml(job.pbs_job_id || '-')}</div>
+            <div class="text-xs text-gray-400 truncate">${escapeHtml(job.name || job.queue || '-')}</div>
+          </div>
+          <span class="text-xs px-2 py-0.5 rounded border status-${escapeAttr(job.status || 'C')}">${escapeHtml(job.status || '-')}</span>
+        </div>
+      `).join('')}
+    </div>`;
+}
+
+function renderFilesSnapshot(result) {
+  const host = document.getElementById('snapshot-files');
+  if (result.status !== 'fulfilled') {
+    host.innerHTML = `<div class="text-red-600">${escapeHtml(result.reason.message)}</div>`;
+    return;
+  }
+  const data = result.value;
+  const entries = data.entries || [];
+  if (entries.length === 0) {
+    host.innerHTML = `<div class="text-gray-400">No files in <span class="mono">${escapeHtml(data.path || '.')}</span>.</div>`;
+    return;
+  }
+  const dirs = entries.filter(e => e.type === 'dir').length;
+  const files = entries.filter(e => e.type !== 'dir').length;
+  host.innerHTML = `
+    <div class="text-xs text-gray-400 mb-2 mono truncate">${escapeHtml(data.abs || data.path || '.')}</div>
+    <div class="flex items-center gap-2 text-xs mb-3">
+      <span class="px-2 py-1 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">Dirs ${dirs}</span>
+      <span class="px-2 py-1 rounded-md bg-gray-50 text-gray-600 border border-gray-200">Files ${files}</span>
+    </div>
+    <div class="space-y-1.5">
+      ${entries.slice(0, 8).map(entry => `
+        <div class="flex items-center justify-between gap-3">
+          <span class="min-w-0 truncate ${entry.type === 'dir' ? 'font-medium text-indigo-700' : 'text-gray-700'}">${escapeHtml(entry.name)}</span>
+          <span class="mono text-[11px] text-gray-400 shrink-0">${entry.type === 'dir' ? 'dir' : formatBytes(entry.size || 0)}</span>
+        </div>
+      `).join('')}
+    </div>`;
+}
+
+function renderProjectsSnapshot(result) {
+  const host = document.getElementById('snapshot-projects');
+  if (result.status !== 'fulfilled') {
+    host.innerHTML = `<div class="text-red-600">${escapeHtml(result.reason.message)}</div>`;
+    return;
+  }
+  const data = result.value;
+  const projects = data.projects || [];
+  if (projects.length === 0) {
+    host.innerHTML = `
+      <div class="text-xs text-gray-400 mb-2 mono truncate">${escapeHtml(data.hpc_web_dir || '~/HPC_WEB')}</div>
+      <div class="text-gray-400">No projects found.</div>`;
+    return;
+  }
+  host.innerHTML = `
+    <div class="text-xs text-gray-400 mb-2 mono truncate">${escapeHtml(data.hpc_web_dir || '~/HPC_WEB')}</div>
+    <div class="space-y-2">
+      ${projects.slice(0, 5).map(project => `
+        <div class="flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="text-sm text-gray-800 truncate">${escapeHtml(project.name || project.slug || 'project')}</div>
+            <div class="mono text-[11px] text-gray-400 truncate">${escapeHtml(project.slug || '')}</div>
+          </div>
+          <span class="text-[11px] px-2 py-0.5 rounded border ${project.status === 'orphan' ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-green-50 text-green-700 border-green-200'}">${escapeHtml(project.status || 'ok')}</span>
+        </div>
+      `).join('')}
+    </div>`;
+}
+
+function formatBytes(bytes) {
+  if (!bytes) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${value >= 10 || unit === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`;
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+}
+
+function escapeAttr(value) {
+  return escapeHtml(value).replace(/`/g, '&#96;');
+}
+
+window.addEventListener('resize', () => requestAnimationFrame(fitTerminal));
+new ResizeObserver(() => requestAnimationFrame(fitTerminal)).observe(terminalShell);
+document.getElementById('snapshot-path').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') refreshSnapshot();
+});
+
+terminalSocket?.on('connect', () => {
+  setTerminalState('Connected', 'bg-green-500');
+  startTerminalShell();
+});
+terminalSocket?.on('disconnect', () => setTerminalState('Disconnected', 'bg-red-500'));
+terminalSocket?.on('terminal:data', data => term?.write(data));
+terminalSocket?.on('terminal:error', message => {
+  setTerminalState('Terminal error', 'bg-red-500');
+  term?.writeln('\r\n' + message);
+});
+terminalSocket?.on('terminal:ranCommand', () => scheduleSnapshotRefresh(500));
+
+bootTerminal();
+scheduleSnapshotRefresh(250);
+</script>

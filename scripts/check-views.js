@@ -12,6 +12,8 @@ const mockUser = {
   username: 'yogesh',
   display_name: 'Yogesh Rathia',
   hpc_username: 'yogesh.rathia',
+  ssh_host: 'mock-hpc',
+  ssh_port: 22,
   home_dir: '/home/yogesh.rathia',
   venv_path: '/home/yogesh.rathia/envs/gnn-research',
   default_queue: 'gpu',

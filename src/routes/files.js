@@ -2,167 +2,123 @@
 
 const express = require('express');
 const multer = require('multer');
-const fs = require('fs');
 const path = require('path');
-const { pipeline } = require('stream/promises');
 
 const { requireAuth } = require('../middleware/auth');
-const pbs = require('../services/pbs');
+const ssh = require('../services/sshSession');
 
 const router = express.Router();
-
-const MAX_UPLOAD = parseInt(process.env.MAX_UPLOAD_BYTES, 10) || 500 * 1024 * 1024;
-
-/**
- * Multer storage that writes directly to a path derived from the logged-in
- * user's home dir + the target directory they specified. The destination is
- * validated to stay inside home.
- */
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    try {
-      const target = req.query.path || '.';
-      const absTarget = pbs.assertInside(target, req.user.home_dir);
-      fs.mkdirSync(absTarget, { recursive: true });
-      cb(null, absTarget);
-    } catch (e) {
-      cb(e);
-    }
-  },
-  filename: (req, file, cb) => {
-    // Keep only safe chars in the original name
-    const safe = file.originalname.replace(/[^\w\.\- ]+/g, '_').slice(0, 200);
-    cb(null, safe);
-  },
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: parseInt(process.env.MAX_UPLOAD_BYTES, 10) || 500 * 1024 * 1024 },
 });
 
-const upload = multer({ storage, limits: { fileSize: MAX_UPLOAD } });
+function relFromHome(user, remote) {
+  const home = user.home_dir.replace(/\/+$/, '');
+  const rel = path.posix.relative(home, remote);
+  return rel || '.';
+}
 
-/**
- * POST /api/files/upload?path=relative/dir
- * multipart field name: "files"
- */
-router.post('/upload', requireAuth, upload.array('files', 20), (req, res) => {
-  const saved = (req.files || []).map(f => ({
-    name: f.filename, size: f.size, dest: f.path,
-  }));
-  res.json({ ok: true, files: saved });
-});
-
-/**
- * GET /api/files/list?path=relative/dir
- */
-router.get('/list', requireAuth, (req, res) => {
+router.get('/list', requireAuth, async (req, res) => {
   try {
-    const abs = pbs.assertInside(req.query.path || '.', req.user.home_dir);
-    if (!fs.existsSync(abs)) return res.json({ entries: [], path: abs });
-
-    const rel = path.relative(req.user.home_dir, abs);
-    const stat = fs.statSync(abs);
-    if (!stat.isDirectory()) return res.status(400).json({ error: 'not a directory' });
-
-    const entries = fs.readdirSync(abs, { withFileTypes: true })
-      .filter(d => !d.name.startsWith('.'))
-      .map(d => {
-        const full = path.join(abs, d.name);
-        let size = 0, mtime = null;
-        try { const st = fs.statSync(full); size = st.size; mtime = st.mtime; } catch {}
-        return {
-          name: d.name,
-          type: d.isDirectory() ? 'dir' : 'file',
-          size,
-          mtime,
-          rel_path: path.join(rel, d.name),
-        };
-      })
-      .sort((a, b) => {
-        if (a.type !== b.type) return a.type === 'dir' ? -1 : 1;
-        return a.name.localeCompare(b.name);
+    const abs = ssh.remoteHomePath(req.user, req.query.path || '.');
+    const result = await ssh.exec(req, `ls -la --time-style=long-iso ${ssh.shellQuote(abs)}`);
+    if (result.stderr && /No such file/i.test(result.stderr)) return res.json({ entries: [], path: relFromHome(req.user, abs), abs });
+    const lines = (result.stdout || '').split('\n').slice(1).filter(Boolean);
+    const entries = [];
+    for (const line of lines) {
+      const m = line.match(/^([dl-])[rwx-]{9}\s+\d+\s+\S+\s+\S+\s+(\d+)\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})\s+(.+)$/);
+      if (!m) continue;
+      const name = m[5];
+      if (name === '.' || name === '..' || name.startsWith('.')) continue;
+      entries.push({
+        name,
+        type: m[1] === 'd' ? 'dir' : 'file',
+        size: Number(m[2]),
+        mtime: `${m[3]}T${m[4]}:00`,
+        rel_path: path.posix.join(relFromHome(req.user, abs), name),
       });
-
-    res.json({ entries, path: rel || '.', abs });
+    }
+    entries.sort((a, b) => a.type !== b.type ? (a.type === 'dir' ? -1 : 1) : a.name.localeCompare(b.name));
+    res.json({ entries, path: relFromHome(req.user, abs), abs });
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
 });
 
-/**
- * GET /api/files/download?path=rel
- */
-router.get('/download', requireAuth, (req, res) => {
+router.post('/upload', requireAuth, upload.array('files', 20), async (req, res) => {
   try {
-    const abs = pbs.assertInside(req.query.path || '', req.user.home_dir);
-    if (!fs.existsSync(abs) || !fs.statSync(abs).isFile())
-      return res.status(404).json({ error: 'not found' });
-    res.download(abs);
+    const target = ssh.remoteHomePath(req.user, req.query.path || '.');
+    await ssh.exec(req, `mkdir -p ${ssh.shellQuote(target)}`);
+    const saved = [];
+    for (const file of req.files || []) {
+      const safe = file.originalname.replace(/[^\w.\- ]+/g, '_').slice(0, 200);
+      const dest = path.posix.join(target, safe);
+      await ssh.writeFile(req, dest, file.buffer);
+      saved.push({ name: safe, size: file.size, dest });
+    }
+    res.json({ ok: true, files: saved });
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
 });
 
-/**
- * GET /api/files/view?path=rel  — returns text content or streams image bytes
- */
 router.get('/view', requireAuth, async (req, res) => {
   try {
-    const abs = pbs.assertInside(req.query.path || '', req.user.home_dir);
-    if (!fs.existsSync(abs)) return res.status(404).json({ error: 'not found' });
-    const st = fs.statSync(abs);
-    if (!st.isFile()) return res.status(400).json({ error: 'not a file' });
-
-    const ext = path.extname(abs).toLowerCase();
+    const abs = ssh.remoteHomePath(req.user, req.query.path || '');
+    const ext = path.posix.extname(abs).toLowerCase();
     const imageExts = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'];
-    if (imageExts.includes(ext)) {
-      const mime = {
-        '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
-        '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml',
-      }[ext];
+    const mime = {
+      '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+      '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml',
+    }[ext];
+
+    if (imageExts.includes(ext) && !ssh.MOCK) {
+      const sftp = await ssh.sftp(req);
       res.setHeader('Content-Type', mime);
-      await pipeline(fs.createReadStream(abs), res);
+      sftp.createReadStream(abs).on('close', () => sftp.end()).pipe(res);
       return;
     }
 
-    // Text: cap at 2 MB
-    const max = 2 * 1024 * 1024;
-    const start = Math.max(0, st.size - max);
-    const buf = await new Promise((resolve, reject) => {
-      const chunks = [];
-      const s = fs.createReadStream(abs, { start, encoding: 'utf8' });
-      s.on('data', c => chunks.push(c));
-      s.on('end', () => resolve(chunks.join('')));
-      s.on('error', reject);
-    });
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.send(buf);
+    const result = await ssh.exec(req, `tail -c 2097152 ${ssh.shellQuote(abs)}`);
+    res.setHeader('Content-Type', imageExts.includes(ext) ? mime : 'text/plain; charset=utf-8');
+    res.send(result.stdout || result.stderr || '');
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
 });
 
-/**
- * DELETE /api/files/delete?path=rel
- */
-router.delete('/delete', requireAuth, (req, res) => {
+router.get('/download', requireAuth, async (req, res) => {
   try {
-    const abs = pbs.assertInside(req.query.path || '', req.user.home_dir);
-    if (abs === path.resolve(req.user.home_dir)) return res.status(400).json({ error: 'cannot delete home' });
-    if (!fs.existsSync(abs)) return res.status(404).json({ error: 'not found' });
-    const st = fs.statSync(abs);
-    if (st.isDirectory()) fs.rmSync(abs, { recursive: true, force: true });
-    else fs.unlinkSync(abs);
+    const abs = ssh.remoteHomePath(req.user, req.query.path || '');
+    if (ssh.MOCK) {
+      const result = await ssh.exec(req, `cat ${ssh.shellQuote(abs)}`);
+      res.attachment(path.posix.basename(abs));
+      return res.send(result.stdout || '');
+    }
+    const sftp = await ssh.sftp(req);
+    res.attachment(path.posix.basename(abs));
+    sftp.createReadStream(abs).on('close', () => sftp.end()).pipe(res);
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+router.post('/mkdir', requireAuth, express.json(), async (req, res) => {
+  try {
+    const abs = ssh.remoteHomePath(req.user, req.body.path || '');
+    await ssh.exec(req, `mkdir -p ${ssh.shellQuote(abs)}`);
     res.json({ ok: true });
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
 });
 
-/**
- * POST /api/files/mkdir  { path }
- */
-router.post('/mkdir', requireAuth, express.json(), (req, res) => {
+router.delete('/delete', requireAuth, async (req, res) => {
   try {
-    const abs = pbs.assertInside(req.body.path || '', req.user.home_dir);
-    fs.mkdirSync(abs, { recursive: true });
+    const abs = ssh.remoteHomePath(req.user, req.query.path || '');
+    if (abs === req.user.home_dir) return res.status(400).json({ error: 'cannot delete home' });
+    await ssh.exec(req, `rm -rf ${ssh.shellQuote(abs)}`);
     res.json({ ok: true });
   } catch (e) {
     res.status(400).json({ error: e.message });

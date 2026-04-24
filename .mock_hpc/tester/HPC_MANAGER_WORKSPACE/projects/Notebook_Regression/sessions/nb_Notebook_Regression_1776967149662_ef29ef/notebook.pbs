@@ -1,0 +1,16 @@
+#!/bin/bash
+#PBS -S /bin/bash
+#PBS -N nb_Notebook_Regression
+#PBS -q gpu
+#PBS -l select=1:ncpus=8:ngpus=1
+#PBS -l walltime=04:00:00
+#PBS -o /home/tester/HPC_MANAGER_WORKSPACE/projects/Notebook_Regression/sessions/nb_Notebook_Regression_1776967149662_ef29ef/notebook.log
+#PBS -e /home/tester/HPC_MANAGER_WORKSPACE/projects/Notebook_Regression/sessions/nb_Notebook_Regression_1776967149662_ef29ef/notebook.err
+#PBS -V
+
+cd '/home/tester/HPC_MANAGER_WORKSPACE/projects/Notebook_Regression'
+echo "Starting notebook session Notebook_Regression_1776967149662_ef29ef"
+bash '/home/tester/HPC_MANAGER_WORKSPACE/projects/Notebook_Regression/sessions/nb_Notebook_Regression_1776967149662_ef29ef/launch_jupyter.sh'
+RC=$?
+echo "Notebook PBS wrapper finished with exit code ${RC}"
+exit ${RC}

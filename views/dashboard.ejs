@@ -12,6 +12,14 @@
         <span id="alert-text"></span>
         <a href="/jobs" class="underline font-medium whitespace-nowrap">check here ↗</a>
       </div>
+      <div id="dashboard-sync-status" class="hidden text-xs text-gray-500 bg-white border border-gray-200 px-3 py-2 rounded-lg"></div>
+      <button id="btn-sync-dashboard" onclick="syncDashboard()"
+         class="flex items-center gap-1.5 bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 text-sm font-medium px-4 py-2 rounded-lg transition shadow-sm whitespace-nowrap">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v6h6M20 20v-6h-6M5 19a9 9 0 0014-3M19 5A9 9 0 005 8"/>
+        </svg>
+        Sync with cluster
+      </button>
       <a href="/submit"
          class="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition shadow-sm whitespace-nowrap">
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -82,6 +90,19 @@
       </a>
     </div>
 
+  </div>
+
+  <div class="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
+    <div class="flex items-center justify-between gap-3 mb-4">
+      <div>
+        <h2 class="font-semibold text-gray-900">Recent Terminal Commands</h2>
+        <p class="text-xs text-gray-400 mt-0.5">Commands run from Jobs, Terminal snapshots, and dashboard sync.</p>
+      </div>
+      <a href="/terminal" class="text-sm text-indigo-600 font-medium hover:underline">Open terminal -></a>
+    </div>
+    <div id="recent-commands" class="grid md:grid-cols-2 xl:grid-cols-4 gap-3">
+      <div class="text-sm text-gray-400">No commands recorded yet.</div>
+    </div>
   </div>
 
   <!-- Active Jobs table -->
@@ -190,16 +211,27 @@ async function loadSummary() {
   const r = await fetch('/api/cluster/summary');
   if (!r.ok) return;
   const j = await r.json();
-  document.getElementById('stat-my_running').textContent = j.my_running ?? 0;
-  document.getElementById('stat-my_queued').textContent  = j.my_queued  ?? 0;
-  document.getElementById('stat-free_gpus').textContent  = j.free_gpus  ?? 0;
+  renderSummary(j, j.warnings || []);
+}
 
-  const active = (j.my_running || 0) + (j.my_queued || 0);
-  if (active > 0) {
-    document.getElementById('alert-text').textContent = active + ' job' + (active > 1 ? 's' : '') + ' active';
-    const bar = document.getElementById('alert-bar');
+function renderSummary(j, warnings = []) {
+  document.getElementById('stat-my_running').textContent = j?.my_running ?? 0;
+  document.getElementById('stat-my_queued').textContent  = j?.my_queued  ?? 0;
+  document.getElementById('stat-free_gpus').textContent  = j?.free_gpus  ?? 0;
+
+  const bar = document.getElementById('alert-bar');
+  const active = (j?.my_running || 0) + (j?.my_queued || 0);
+  if (warnings.length > 0) {
+    document.getElementById('alert-text').textContent = warnings[0];
     bar.classList.remove('hidden');
     bar.classList.add('flex');
+  } else if (active > 0) {
+    document.getElementById('alert-text').textContent = active + ' job' + (active > 1 ? 's' : '') + ' active';
+    bar.classList.remove('hidden');
+    bar.classList.add('flex');
+  } else {
+    bar.classList.add('hidden');
+    bar.classList.remove('flex');
   }
 }
 
@@ -208,6 +240,10 @@ async function loadRecentProjects() {
   const r = await fetch('/api/projects');
   if (!r.ok) return;
   const { projects } = await r.json();
+  renderRecentProjects(projects || []);
+}
+
+function renderRecentProjects(projects) {
   document.getElementById('stat-my_projects').textContent = projects.length;
 
   const host = document.getElementById('recent-projects');
@@ -247,7 +283,12 @@ const STATUS_COLORS = {
 let _allJobs = [];
 async function loadJobs() {
   const r = await fetch('/api/jobs');
-  if (!r.ok) return;
+  if (!r.ok) {
+    const body = await r.json().catch(() => ({}));
+    document.getElementById('jobs-table-body').innerHTML =
+      `<tr><td colspan="6" class="py-8 text-center text-red-500 text-sm">${escapeHtml(body.error || 'Could not load jobs')}</td></tr>`;
+    return;
+  }
   ({ jobs: _allJobs = [] } = await r.json());
   renderJobs();
 }
@@ -291,8 +332,78 @@ function renderJobs() {
 }
 
 // ── Refresh ───────────────────────────────────────────────────────────────────
+function setSyncStatus(text, tone = 'text-gray-500') {
+  const el = document.getElementById('dashboard-sync-status');
+  el.textContent = text;
+  el.className = `text-xs bg-white border border-gray-200 px-3 py-2 rounded-lg ${tone}`;
+  el.classList.remove('hidden');
+}
+
+function renderRecentCommands(commands = []) {
+  const host = document.getElementById('recent-commands');
+  if (!commands.length) {
+    host.innerHTML = '<div class="text-sm text-gray-400">No commands recorded yet.</div>';
+    return;
+  }
+  host.innerHTML = commands.slice(0, 8).map(c => {
+    const hasError = Boolean(c.stderr);
+    const statusText = hasError ? 'failed' : `${c.parsed_into_jobs || 0} job update${(c.parsed_into_jobs || 0) === 1 ? '' : 's'}`;
+    const errorText = hasError ? `<div class="text-[11px] text-red-500 truncate mt-1">${escapeHtml(c.stderr || '')}</div>` : '';
+    return `
+      <div class="border ${hasError ? 'border-red-200 bg-red-50' : 'border-gray-200 bg-gray-50'} rounded-lg p-3 min-w-0">
+        <div class="mono text-xs ${hasError ? 'text-red-700' : 'text-gray-800'} truncate">${escapeHtml(c.command || '')}</div>
+        ${errorText}
+        <div class="flex items-center justify-between gap-2 mt-2 text-[11px] text-gray-400">
+          <span>${statusText}</span>
+          <span>${c.created_at ? new Date(c.created_at).toLocaleTimeString() : ''}</span>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+async function loadRecentCommands() {
+  const r = await fetch('/api/cluster/commands?limit=8');
+  if (!r.ok) return;
+  const { commands } = await r.json();
+  renderRecentCommands(commands || []);
+}
+
+async function syncDashboard() {
+  const btn = document.getElementById('btn-sync-dashboard');
+  const old = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = 'Syncing...';
+  setSyncStatus('Running qstat, pbsnodes, and project scan...');
+
+  try {
+    const r = await fetch('/api/cluster/sync', { method: 'POST' });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Cluster sync failed');
+
+    renderSummary(data.summary || {}, data.warnings || []);
+    _allJobs = data.jobs || [];
+    renderJobs();
+    renderRecentProjects(data.projects || []);
+    renderRecentCommands(data.recent_commands || []);
+    if (data.chart?.labels && data.chart?.data) buildChart(data.chart.labels, data.chart.data);
+
+    const when = new Date(data.synced_at || Date.now()).toLocaleTimeString();
+    setSyncStatus((data.warnings || []).length ? `Synced with warnings at ${when}` : `Synced at ${when}`,
+      (data.warnings || []).length ? 'text-orange-600' : 'text-green-600');
+  } catch (err) {
+    setSyncStatus(err.message, 'text-red-600');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = old;
+  }
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+}
+
 async function refreshAll() {
-  await Promise.all([loadSummary(), loadJobs(), loadRecentProjects()]);
+  await Promise.all([loadSummary(), loadJobs(), loadRecentProjects(), loadRecentCommands()]);
 }
 
 refreshAll();

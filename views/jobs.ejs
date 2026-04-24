@@ -5,7 +5,7 @@
       <p class="text-slate-400 text-sm mt-1">Click refresh to run <span class="mono">qstat -u <%= user.hpc_username %></span></p>
     </div>
     <div class="flex items-center gap-2">
-      <button id="btn-refresh-jobs" onclick="loadJobs()"
+      <button id="btn-refresh-jobs" onclick="refreshJobsFromCommand()"
               class="bg-ink-700 hover:bg-ink-600 text-white text-sm px-4 py-2 rounded-md">
         Run qstat now
       </button>
@@ -187,6 +187,8 @@ let watchTimer = null;
 async function runCommand(id, extra = {}) {
   const out = document.getElementById('command-output');
   const label = document.getElementById('command-label');
+  const refreshAfter = extra.refreshJobs !== false;
+  delete extra.refreshJobs;
   out.textContent = 'Running...';
   label.textContent = id;
 
@@ -201,8 +203,13 @@ async function runCommand(id, extra = {}) {
     out.textContent = data.error || 'Command failed';
     return;
   }
-  label.textContent = data.command || id;
-  out.textContent = data.output || '(no output)';
+  const parsed = data.parsed_into_jobs ? ` | ${data.parsed_into_jobs} job update${data.parsed_into_jobs === 1 ? '' : 's'}` : '';
+  label.textContent = (data.command || id) + parsed;
+  out.textContent = `$ ${data.command || id}\n${data.output || '(no output)'}`;
+
+  if (refreshAfter && ['qstat-user', 'qstat-all', 'qdel'].includes(id)) {
+    await loadJobs({ quiet: true });
+  }
 }
 
 function clearCommandOutput() {
@@ -229,15 +236,19 @@ function confirmRunQdel() {
   const jobId = document.getElementById('cmd-qdel-job-id').value.trim();
   if (!jobId) return alert('Enter a job id first.');
   if (!confirm(`Cancel job ${jobId}?`)) return;
-  runCommand('qdel', { jobId }).then(loadJobs);
+  runCommand('qdel', { jobId });
 }
 
-async function loadJobs() {
+async function refreshJobsFromCommand() {
+  await runCommand('qstat-user', { refreshJobs: true });
+}
+
+async function loadJobs(opts = {}) {
   const btn = document.getElementById('btn-refresh-jobs');
   const tb = document.getElementById('jobs-tbody');
   btn.disabled = true;
-  btn.textContent = 'Running...';
-  tb.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">Running qstat now...</td></tr>';
+  if (!opts.quiet) btn.textContent = 'Running...';
+  if (!opts.quiet) tb.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">Running qstat now...</td></tr>';
 
   const r = await fetch('/api/jobs');
   btn.disabled = false;
@@ -265,9 +276,11 @@ async function loadJobs() {
       </td>
       <td class="px-4 py-3 mono text-xs text-slate-400">${escapeHtml(j.elapsed || '-')}</td>
       <td class="px-4 py-3 text-right space-x-1">
-        <button onclick="openLog('${escapeAttr(j.pbs_job_id)}', '${escapeAttr(j.name || '')}')"
-                class="text-xs px-2 py-1 rounded bg-ink-700 hover:bg-ink-600">Log</button>
-        ${j.status === 'R' || j.status === 'Q' ? `
+        <button onclick="openLog('${escapeAttr(j.pbs_job_id)}', '${escapeAttr(j.name || '')}', 'out')"
+                class="text-xs px-2 py-1 rounded bg-ink-700 hover:bg-ink-600">Output</button>
+        <button onclick="openLog('${escapeAttr(j.pbs_job_id)}', '${escapeAttr(j.name || '')}', 'err')"
+                class="text-xs px-2 py-1 rounded bg-ink-700 hover:bg-ink-600">Error</button>
+        ${['R', 'Q', 'H', 'E'].includes(j.status) ? `
           <button onclick="cancelJob('${escapeAttr(j.pbs_job_id)}')"
                   class="text-xs px-2 py-1 rounded bg-red-500/20 border border-red-500/40 text-red-300 hover:bg-red-500/30">Cancel</button>
         ` : ''}
@@ -297,13 +310,13 @@ function escapeAttr(s) {
   return escapeHtml(s).replace(/`/g, '&#96;');
 }
 
-async function openLog(pbsId, name) {
+async function openLog(pbsId, name, which = 'out') {
   activeJobId = pbsId;
-  document.getElementById('log-title').textContent = `${name || pbsId} - ${pbsId}`;
+  document.getElementById('log-title').textContent = `${which === 'err' ? 'Error' : 'Output'} log - ${name || pbsId} - ${pbsId}`;
   document.getElementById('log-body').innerHTML = '<div class="text-slate-500">Fetching log...</div>';
   document.getElementById('log-modal').classList.remove('hidden');
 
-  const r = await fetch(`/api/jobs/${encodeURIComponent(pbsId)}/log`);
+  const r = await fetch(`/api/jobs/${encodeURIComponent(pbsId)}/log?which=${encodeURIComponent(which)}`);
   const j = await r.json();
 
   document.getElementById('log-path').textContent = j.path || '-';
@@ -352,5 +365,6 @@ socket?.on('job:logUpdate', ({ jobId, lines }) => {
 window.addEventListener('load', () => {
   const h = location.hash.slice(1);
   if (h) setTimeout(() => openLog(h, h), 500);
+  loadJobs();
 });
 </script>

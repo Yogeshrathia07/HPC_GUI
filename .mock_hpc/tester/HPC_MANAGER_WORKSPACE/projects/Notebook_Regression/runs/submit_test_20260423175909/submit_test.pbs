@@ -1,0 +1,24 @@
+#!/bin/bash
+#PBS -S /bin/bash
+#PBS -N submit_test
+#PBS -q gpu
+#PBS -l select=1:ncpus=8:ngpus=1
+#PBS -l walltime=04:00:00
+#PBS -o /home/tester/HPC_MANAGER_WORKSPACE/projects/Notebook_Regression/logs/submit_test_20260423175909/submit_test.o
+#PBS -e /home/tester/HPC_MANAGER_WORKSPACE/projects/Notebook_Regression/logs/submit_test_20260423175909/submit_test.e
+#PBS -V
+
+cd '/home/tester/HPC_MANAGER_WORKSPACE/projects/Notebook_Regression'
+
+echo "=========================================="
+echo "PBS wrapper : $(date)"
+echo "Job ID      : ${PBS_JOBID}"
+echo "Job name    : ${PBS_JOBNAME}"
+echo "Node        : $(hostname)"
+echo "Run script  : /home/tester/HPC_MANAGER_WORKSPACE/projects/Notebook_Regression/runs/submit_test_20260423175909/run.sh"
+echo "=========================================="
+
+bash '/home/tester/HPC_MANAGER_WORKSPACE/projects/Notebook_Regression/runs/submit_test_20260423175909/run.sh'
+RC=$?
+echo "PBS wrapper finished with exit code ${RC}"
+exit ${RC}

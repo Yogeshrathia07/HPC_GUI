@@ -1,21 +1,140 @@
-<div class="space-y-6">
-  <div>
-    <h1 class="text-2xl font-semibold">Submit Job</h1>
-    <p class="text-slate-400 text-sm mt-1">Build and submit a PBS job to the cluster</p>
+<div class="space-y-6 max-w-6xl">
+  <div class="flex items-start justify-between gap-4 flex-wrap">
+    <div>
+      <h1 class="text-2xl font-semibold">Submit Project Job</h1>
+      <p class="text-slate-400 text-sm mt-1">Select one project, upload or choose inputs, then submit the job.</p>
+    </div>
+    <a href="/jobs" class="bg-ink-700 hover:bg-ink-600 text-white text-sm px-4 py-2 rounded-md">Monitor jobs</a>
   </div>
 
-  <div class="grid lg:grid-cols-2 gap-6">
-    <!-- Form -->
+  <div class="space-y-6">
     <div class="bg-ink-800 border border-ink-600 rounded-xl p-5 space-y-4">
-      <h2 class="font-semibold">Job configuration</h2>
-
-      <div>
-        <label class="block text-sm text-slate-300 mb-1">Job name</label>
-        <input id="f-name" placeholder="tumor_effnet_b0"
-               class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2 focus:outline-none focus:border-accent mono" />
+      <div class="flex items-center justify-between gap-3">
+        <h2 class="font-semibold">1. Project</h2>
+        <button type="button" onclick="loadSubmitProjects(true)" class="text-xs px-3 py-1.5 rounded-md bg-ink-700 hover:bg-ink-600 text-white">Refresh</button>
       </div>
 
-      <div class="grid grid-cols-2 gap-3">
+      <div>
+        <label class="block text-sm text-slate-300 mb-1">Select project</label>
+        <select id="f-project" onchange="selectProjectPath()"
+                class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2 text-sm">
+          <option value="">Loading projects...</option>
+        </select>
+        <div id="project-status" class="text-xs text-slate-500 mt-2">Projects are read from the HPC workspace folder.</div>
+      </div>
+
+      <div class="grid sm:grid-cols-[1fr_auto] gap-2">
+        <input id="f-project-new" placeholder="Create new project"
+               class="bg-ink-900 border border-ink-600 rounded-md px-3 py-2 text-sm" />
+        <button type="button" onclick="createProjectInline()"
+                class="bg-accent hover:bg-accent-soft text-white text-sm px-4 py-2 rounded-md">
+          Create project
+        </button>
+      </div>
+
+      <div id="project-map" class="hidden text-xs bg-ink-900/70 border border-ink-600 rounded-lg p-3 space-y-1"></div>
+    </div>
+
+    <div class="bg-ink-800 border border-ink-600 rounded-xl p-5 space-y-4">
+      <h2 class="font-semibold">2. Inputs & Setup</h2>
+      <div class="grid xl:grid-cols-3 md:grid-cols-2 gap-3 items-stretch">
+        <div class="min-w-0 border border-ink-600 rounded-lg p-4 bg-ink-900/50 space-y-3">
+          <div>
+            <div class="font-medium text-sm mb-1">Runnable code <span class="text-red-300">*</span></div>
+            <div class="text-xs text-slate-500">Upload or browse a `.py`, `.sh`, or `.ipynb` file.</div>
+          </div>
+          <select id="f-script" onchange="syncScriptType()"
+                  class="w-full min-w-0 bg-ink-900 border border-ink-600 rounded-md px-3 py-2 text-sm mono">
+            <option value="">Select a project first</option>
+          </select>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btn-upload-code" type="button" onclick="document.getElementById('mixed-upload').click()"
+                    class="min-w-0 bg-ink-700 hover:bg-ink-600 text-white text-sm px-3 py-2 rounded-md">
+              Upload
+            </button>
+            <button id="btn-browse-script" type="button" onclick="openPathBrowser('script')"
+                    class="min-w-0 bg-ink-700 hover:bg-ink-600 text-white text-sm px-3 py-2 rounded-md">
+              Browse
+            </button>
+          </div>
+          <input id="mixed-upload" type="file" multiple class="hidden"
+                 accept=".py,.sh,.bash,.ipynb"
+                 onchange="uploadProjectFiles('auto', this.files)" />
+        </div>
+
+        <div class="min-w-0 border border-ink-600 rounded-lg p-4 bg-ink-900/50 space-y-3">
+          <div>
+            <div class="font-medium text-sm mb-1">Dataset folder <span class="text-red-300">*</span></div>
+            <div class="text-xs text-slate-500">Upload a local folder or browse an existing HPC dataset folder.</div>
+          </div>
+          <select id="f-dataset"
+                  class="w-full min-w-0 bg-ink-900 border border-ink-600 rounded-md px-3 py-2 text-sm mono">
+            <option value="">Select a project first</option>
+          </select>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btn-upload-dataset" type="button" onclick="document.getElementById('dataset-folder-upload').click()"
+                    class="min-w-0 bg-ink-700 hover:bg-ink-600 text-white text-sm px-3 py-2 rounded-md">
+              Upload
+            </button>
+            <button id="btn-browse-dataset" type="button" onclick="openPathBrowser('dataset')"
+                    class="min-w-0 bg-ink-700 hover:bg-ink-600 text-white text-sm px-3 py-2 rounded-md">
+              Browse
+            </button>
+          </div>
+          <input id="dataset-folder-upload" type="file" multiple webkitdirectory class="hidden"
+                 onchange="uploadProjectFiles('dataset', this.files, true)" />
+        </div>
+
+        <div class="min-w-0 border border-ink-600 rounded-lg p-4 bg-ink-900/50 space-y-3 md:col-span-2 xl:col-span-1">
+          <div>
+            <div class="font-medium text-sm mb-1">Virtual environment <span class="text-slate-500">(optional)</span></div>
+            <div class="text-xs text-slate-500">Create one, or browse/select a folder containing `bin/activate`.</div>
+          </div>
+          <select id="f-venv"
+                  class="w-full min-w-0 bg-ink-900 border border-ink-600 rounded-md px-3 py-2 text-sm mono">
+            <option value="">No virtualenv</option>
+          </select>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btn-browse-venv" type="button" onclick="openPathBrowser('venv')"
+                    class="min-w-0 bg-ink-700 hover:bg-ink-600 text-white text-sm px-3 py-2 rounded-md">
+              Browse
+            </button>
+            <button id="btn-create-venv" type="button" onclick="createVirtualenv()"
+                    class="min-w-0 bg-accent hover:bg-accent-soft text-white text-sm px-3 py-2 rounded-md">
+              Create
+            </button>
+          </div>
+          <div class="grid sm:grid-cols-[minmax(0,1fr)_8rem] gap-2">
+            <input id="f-venv-new" placeholder="env name"
+                   class="w-full min-w-0 bg-ink-900 border border-ink-600 rounded-md px-3 py-2 text-sm mono" />
+            <input id="f-venv-python" value="python3"
+                   class="w-full min-w-0 bg-ink-900 border border-ink-600 rounded-md px-3 py-2 text-sm mono" />
+          </div>
+          <input id="f-venv-install" placeholder="optional: pip install torch torchvision"
+                 class="w-full min-w-0 bg-ink-900 border border-ink-600 rounded-md px-3 py-2 text-sm mono" />
+          <div id="venv-status" class="text-xs text-slate-500">Select a project before creating a virtualenv.</div>
+        </div>
+      </div>
+      <div class="flex items-center justify-between gap-3 flex-wrap">
+        <div id="upload-status" class="text-xs text-slate-500">Select a project before uploading or browsing inputs.</div>
+        <div class="flex items-center gap-3">
+          <div id="inputs-save-status" class="text-xs text-slate-500"></div>
+          <button id="btn-save-inputs" type="button" onclick="saveProjectInputs()"
+                  class="bg-ink-700 hover:bg-ink-600 text-white text-sm px-4 py-2 rounded-md">
+            Save inputs to project
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-ink-800 border border-ink-600 rounded-xl p-5 space-y-4">
+      <h2 class="font-semibold">3. Job Settings</h2>
+      <div>
+        <label class="block text-sm text-slate-300 mb-1">Job name</label>
+        <input id="f-name" placeholder="phase3_train"
+               class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2 mono" />
+      </div>
+      <div class="grid sm:grid-cols-3 gap-3">
         <div>
           <label class="block text-sm text-slate-300 mb-1">Queue</label>
           <select id="f-queue" class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2">
@@ -26,200 +145,842 @@
         <div>
           <label class="block text-sm text-slate-300 mb-1">GPUs</label>
           <select id="f-gpus" class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2">
-            <% [0,1,2,4,8].forEach(n => { %>
-              <option value="<%= n %>" <%= user.default_gpus === n ? 'selected' : '' %>><%= n %></option>
+            <% [0,1,2,3,4,5,6,7,8].forEach(n => { %>
+              <option value="<%= n %>" <%= n === 1 ? 'selected' : '' %>><%= n %></option>
             <% }) %>
           </select>
+          <div id="gpu-hint" class="text-xs text-slate-500 mt-1">Loading GPU availability...</div>
+        </div>
+        <div>
+          <label class="block text-sm text-slate-300 mb-1">Walltime</label>
+          <input id="f-walltime" value="<%= user.default_walltime || '04:00:00' %>"
+                 class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2 mono" />
         </div>
       </div>
-
-      <div>
-        <label class="block text-sm text-slate-300 mb-1">Walltime <span class="text-slate-500">(HH:MM:SS)</span></label>
-        <input id="f-walltime" value="<%= user.default_walltime || '04:00:00' %>"
-               class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2 mono" />
-      </div>
-
-      <div>
-        <label class="block text-sm text-slate-300 mb-1">Base directory <span class="text-slate-500">(absolute)</span></label>
-        <input id="f-basedir" value="<%= user.home_dir %>"
-               class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2 mono" />
-        <p class="text-xs text-slate-500 mt-1">Working directory on the HPC. Logs go to <span class="mono">logs/</span> inside.</p>
-      </div>
-
-      <div>
-        <label class="block text-sm text-slate-300 mb-1">Script path <span class="text-slate-500">(relative to base dir)</span></label>
-        <input id="f-script" placeholder="train.py  or  experiments/tumor.ipynb"
-               class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2 mono" />
-      </div>
-
-      <div>
-        <label class="block text-sm text-slate-300 mb-1">Script type</label>
-        <div class="flex gap-2">
-          <% ['python','notebook','bash'].forEach((t, i) => { %>
-            <label class="flex-1 cursor-pointer">
-              <input type="radio" name="script_type" value="<%= t %>" <%= i === 0 ? 'checked' : '' %> class="hidden peer" />
-              <div class="text-center py-2 rounded border border-ink-600 bg-ink-900 peer-checked:bg-accent peer-checked:border-accent text-sm">
-                <%= t %>
-              </div>
-            </label>
-          <% }) %>
-        </div>
-      </div>
-
-      <div>
-        <label class="block text-sm text-slate-300 mb-1">Virtualenv path <span class="text-slate-500">(optional)</span></label>
-        <input id="f-venv" value="<%= user.venv_path || '' %>" placeholder="/home/you/envs/myenv"
-               class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2 mono" />
-      </div>
-
+      <label class="flex items-center gap-2 text-sm text-slate-400">
+        <input id="f-join-logs" type="checkbox" class="accent-indigo-500" />
+        Merge stderr into output log
+      </label>
       <div class="flex gap-2 pt-2">
-        <button onclick="previewScript()"
+        <button type="button" onclick="previewScript()"
                 class="flex-1 bg-ink-700 hover:bg-ink-600 text-white py-2 rounded-md text-sm">
-          Preview PBS script
+          Generate PBS script
         </button>
-        <button onclick="submitJob()"
+        <button id="btn-submit-job" type="button" onclick="submitJob()"
                 class="flex-1 bg-accent hover:bg-accent-soft text-white py-2 rounded-md text-sm font-medium">
           Submit job
         </button>
       </div>
     </div>
 
-    <!-- Right column: upload + preview -->
-    <div class="space-y-6">
-      <div class="bg-ink-800 border border-ink-600 rounded-xl p-5">
-        <h2 class="font-semibold mb-3">Upload files</h2>
-        <p class="text-xs text-slate-400 mb-3">Drop scripts, notebooks, or datasets here. They'll be saved to the base directory on the HPC.</p>
-        <div id="dropzone"
-             class="border-2 border-dashed border-ink-600 rounded-lg p-8 text-center cursor-pointer hover:border-accent transition">
-          <div class="text-3xl mb-2">📂</div>
-          <div class="text-sm text-slate-300">Click or drop files here</div>
-          <div class="text-xs text-slate-500 mt-1">.py, .ipynb, .sh, .zip, datasets</div>
-          <input id="file-input" type="file" multiple class="hidden" />
-        </div>
-        <div id="upload-status" class="mt-3 text-xs"></div>
+    <div class="bg-ink-800 border border-ink-600 rounded-xl p-5 space-y-3">
+      <div class="flex items-center justify-between gap-3 flex-wrap">
+        <h2 class="font-semibold">4. Editable PBS Script</h2>
+        <div id="pbs-status" class="text-xs text-slate-500">Generate a script after selecting inputs, or paste your own PBS script.</div>
       </div>
+      <textarea id="preview"
+                oninput="markPreviewEdited()"
+                spellcheck="false"
+                class="mono text-xs bg-ink-900/60 border border-ink-600 rounded p-3 w-full min-h-[24rem] text-slate-200 resize-y"
+                placeholder="Generated PBS script will appear here and can be edited before submission."></textarea>
+    </div>
 
-      <div class="bg-ink-800 border border-ink-600 rounded-xl p-5">
-        <div class="flex items-center justify-between mb-3">
-          <h2 class="font-semibold">PBS script preview</h2>
-          <button onclick="copyPreview()" class="text-xs text-accent-soft hover:underline">Copy</button>
+    <div id="submit-result" class="hidden bg-ink-800 border border-green-500/40 rounded-xl p-5">
+      <div class="flex items-start justify-between gap-3 mb-3">
+        <div>
+          <h2 class="font-semibold text-green-300">Job submitted</h2>
+          <div id="submit-result-id" class="mono text-xs text-slate-400 mt-1"></div>
         </div>
-        <pre id="preview" class="mono text-xs bg-ink-900/60 rounded p-3 overflow-auto max-h-96 text-slate-200">Click "Preview PBS script" to see what will be submitted.</pre>
+        <a id="submit-log-link" href="/jobs"
+           class="bg-accent hover:bg-accent-soft text-white text-sm px-3 py-2 rounded-md">
+          Monitor
+        </a>
       </div>
+      <div id="submit-result-body" class="space-y-2 text-xs"></div>
+    </div>
+  </div>
+</div>
 
-      <div class="bg-ink-800 border border-ink-600 rounded-xl p-5">
-        <h2 class="font-semibold mb-3">PBS Directives Explained</h2>
-        <div class="overflow-x-auto">
-          <table class="w-full text-sm">
-            <thead class="text-left text-xs uppercase tracking-wide text-slate-400">
-              <tr>
-                <th class="pb-2 pr-4">Directive</th>
-                <th class="pb-2 pr-4">Purpose</th>
-                <th class="pb-2">Example</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-ink-700">
-              <% [
-                ['#PBS -N', 'Job name shown in qstat', 'phase3_finetune'],
-                ['#PBS -q', 'Queue selection', 'gpu or workq'],
-                ['#PBS -l select=1:ngpus=1', 'Resources: one node and GPUs', 'select=1:ngpus=2'],
-                ['#PBS -l walltime', 'Maximum runtime', '03:00:00'],
-                ['#PBS -o', 'Standard output log path', 'Full absolute path'],
-                ['#PBS -e', 'Standard error log path', 'Full absolute path'],
-              ].forEach(row => { %>
-                <tr>
-                  <td class="py-2 pr-4 mono text-xs text-slate-300 whitespace-nowrap"><%= row[0] %></td>
-                  <td class="py-2 pr-4 text-slate-400"><%= row[1] %></td>
-                  <td class="py-2 mono text-xs text-slate-300"><%= row[2] %></td>
-                </tr>
-              <% }) %>
-            </tbody>
-          </table>
-        </div>
+<div id="path-browser-modal" class="hidden fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+  <div class="bg-white border border-gray-200 rounded-xl shadow-xl w-full max-w-4xl max-h-[82vh] flex flex-col overflow-hidden">
+    <div class="px-5 py-4 border-b border-gray-200 flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <div class="font-semibold text-gray-900" id="browser-title">Browse HPC</div>
+        <div id="browser-path-label" class="mono text-xs text-gray-500 truncate">.</div>
       </div>
+      <button type="button" onclick="closePathBrowser()" class="text-sm px-3 py-1.5 rounded-md bg-ink-700 hover:bg-ink-600 text-white">Close</button>
+    </div>
+    <div class="px-5 py-3 border-b border-gray-100 flex items-center gap-2 flex-wrap">
+      <button type="button" onclick="browsePath(browserParentPath())" class="text-sm px-3 py-2 rounded-md bg-ink-700 hover:bg-ink-600 text-white">Up</button>
+      <button type="button" id="browser-use-folder" onclick="selectCurrentBrowserFolder()" class="text-sm px-3 py-2 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white">Use this folder</button>
+      <span id="browser-help" class="text-xs text-gray-500">Select an existing file or folder from your HPC workspace.</span>
+    </div>
+    <div id="browser-list" class="overflow-auto p-4 space-y-2">
+      <div class="text-sm text-gray-500">Loading...</div>
     </div>
   </div>
 </div>
 
 <script>
+let _submitProjects = [];
+let _selectedProject = null;
+let _projectTree = null;
+let _browserKind = 'script';
+let _browserPath = '.';
+let _lastProjectSlug = '';
+let _previewSignature = '';
+let _previewDirty = false;
+let _gpuTouched = false;
+let _gpuInfo = { max: 8, total: null, free: null, text: 'Loading GPU availability...' };
+const USER_HOME = <%- JSON.stringify(user.home_dir) %>;
+const DEFAULT_GPUS = 1;
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+}
+
+function option(value, label) {
+  return `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+}
+
+function relLabel(file) {
+  return file.relPath || file.rel_path || file.name || file.path;
+}
+
+function escapeJs(value) {
+  return String(value ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '');
+}
+
+function clientSafeFilePart(part) {
+  return String(part || 'dataset').replace(/[^\w.\- ]+/g, '_').slice(0, 160) || 'dataset';
+}
+
+function parentPath(remotePath) {
+  const clean = String(remotePath || '').replace(/\/+$/, '');
+  const parent = clean.split('/').slice(0, -1).join('/');
+  return parent || clean;
+}
+
+function datasetFolderFromUpload(files, savedFiles = []) {
+  if (!_selectedProject) return '';
+  const first = Array.from(files || [])[0];
+  const rel = first?.webkitRelativePath || '';
+  const top = rel.split(/[\\/]/).filter(Boolean)[0];
+  if (top) return `${_selectedProject.dataset_dir}/${clientSafeFilePart(top)}`;
+  const saved = savedFiles.find(f => !f.error && f.path);
+  return saved?.path ? parentPath(saved.path) : _selectedProject.dataset_dir;
+}
+
+function firstRunnableUpload(savedFiles = []) {
+  return savedFiles.find(f => !f.error && f.path && /\.(py|sh|bash|ipynb)$/i.test(f.path));
+}
+
+function setDisabled(ids, disabled) {
+  ids.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = disabled;
+  });
+}
+
+function setProjectControlsEnabled(enabled) {
+  setDisabled([
+    'btn-upload-code', 'btn-upload-dataset', 'btn-create-venv',
+    'f-venv-new', 'f-venv-python', 'f-venv-install',
+    'f-script', 'f-dataset', 'f-venv',
+    'btn-browse-script', 'btn-browse-dataset', 'btn-browse-venv',
+    'btn-save-inputs',
+  ], !enabled);
+}
+
+function resetPbsEditor(message = 'Generate a script after selecting inputs, or paste your own PBS script.') {
+  const editor = document.getElementById('preview');
+  const status = document.getElementById('pbs-status');
+  editor.value = '';
+  _previewSignature = '';
+  _previewDirty = false;
+  status.textContent = message;
+  status.className = 'text-xs text-slate-500';
+}
+
+function markPreviewStale(message = 'Inputs changed. Generate again or keep editing the script below.') {
+  const editor = document.getElementById('preview');
+  if (!editor.value.trim()) return;
+  const status = document.getElementById('pbs-status');
+  status.textContent = message;
+  status.className = 'text-xs text-amber-300';
+}
+
+function markPreviewEdited() {
+  _previewDirty = true;
+  const status = document.getElementById('pbs-status');
+  status.textContent = 'Edited PBS script will be submitted.';
+  status.className = 'text-xs text-amber-300';
+}
+
+function setInputsSaveStatus(message, tone = 'slate') {
+  const status = document.getElementById('inputs-save-status');
+  if (!status) return;
+  const color = tone === 'green' ? 'text-green-400' : tone === 'red' ? 'text-red-300' : tone === 'amber' ? 'text-amber-300' : 'text-slate-500';
+  status.textContent = message || '';
+  status.className = `text-xs ${color}`;
+}
+
+function markInputsUnsaved() {
+  if (_selectedProject) setInputsSaveStatus('Unsaved input changes', 'amber');
+}
+
+function formSignature(data) {
+  const clone = { ...data };
+  delete clone.pbs_script;
+  return JSON.stringify(clone);
+}
+
+function renderGpuOptions(maxGpus = _gpuInfo.max, selectedValue = null) {
+  const select = document.getElementById('f-gpus');
+  if (!select) return;
+  const max = Math.max(0, Math.min(parseInt(maxGpus, 10) || 0, 64));
+  const current = selectedValue == null ? parseInt(select.value, 10) : parseInt(selectedValue, 10);
+  const selected = Number.isFinite(current) ? Math.min(Math.max(current, 0), max) : Math.min(DEFAULT_GPUS || 1, max);
+  select.innerHTML = Array.from({ length: max + 1 }, (_, n) =>
+    `<option value="${n}" ${n === selected ? 'selected' : ''}>${n}</option>`
+  ).join('');
+  renderGpuHint();
+}
+
+function renderGpuHint() {
+  const hint = document.getElementById('gpu-hint');
+  const select = document.getElementById('f-gpus');
+  if (!hint || !select) return;
+  const selected = parseInt(select.value, 10) || 0;
+  let text = _gpuInfo.text || 'GPU choices use defaults until cluster data loads.';
+  if (_gpuInfo.free != null && selected > _gpuInfo.free) {
+    text += ` Selected ${selected}, only ${_gpuInfo.free} free now; job may queue.`;
+    hint.className = 'text-xs text-amber-300 mt-1';
+  } else {
+    hint.className = 'text-xs text-slate-500 mt-1';
+  }
+  hint.textContent = text;
+}
+
+async function loadClusterGpuChoices() {
+  const hint = document.getElementById('gpu-hint');
+  if (hint) hint.textContent = 'Loading GPU availability from HPC...';
+  try {
+    const r = await fetch('/api/cluster/nodes');
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Could not load cluster nodes');
+    const nodes = data.nodes || [];
+    const gpuNodes = nodes.filter(n => (n.ngpus_avail || 0) > 0);
+    const max = Math.max(0, ...gpuNodes.map(n => parseInt(n.ngpus_avail, 10) || 0));
+    const total = gpuNodes.reduce((sum, n) => sum + (parseInt(n.ngpus_avail, 10) || 0), 0);
+    const used = gpuNodes.reduce((sum, n) => sum + (parseInt(n.ngpus_assigned, 10) || 0), 0);
+    const free = Math.max(total - used, 0);
+    const nodeText = gpuNodes.slice(0, 3).map(n => {
+      const avail = parseInt(n.ngpus_avail, 10) || 0;
+      const assigned = parseInt(n.ngpus_assigned, 10) || 0;
+      return `${n.name}: ${Math.max(avail - assigned, 0)}/${avail} free`;
+    }).join(', ');
+    _gpuInfo = {
+      max: max || 8,
+      total,
+      free,
+      text: total ? `From HPC: ${free}/${total} GPUs free. Max per node: ${max || 0}. ${nodeText}` : 'No GPU nodes reported; using CPU/default choices.',
+    };
+    renderGpuOptions(_gpuInfo.max, _gpuTouched ? null : DEFAULT_GPUS);
+  } catch (e) {
+    _gpuInfo = { max: 8, total: null, free: null, text: `Could not fetch GPU availability: ${e.message}` };
+    renderGpuOptions(8, _gpuTouched ? null : DEFAULT_GPUS);
+    const h = document.getElementById('gpu-hint');
+    if (h) h.className = 'text-xs text-amber-300 mt-1';
+  }
+}
+
+function handleQueueChange() {
+  const queue = document.getElementById('f-queue')?.value;
+  const gpuSelect = document.getElementById('f-gpus');
+  if (!gpuSelect) return;
+  if (!_gpuTouched) {
+    gpuSelect.value = queue === 'workq' ? '0' : String(Math.min(Math.max(DEFAULT_GPUS || 1, 1), _gpuInfo.max || 8));
+  }
+  renderGpuHint();
+}
+
+function resetProjectSelections() {
+  _projectTree = null;
+  document.getElementById('f-script').innerHTML = '<option value="">Loading project files...</option>';
+  document.getElementById('f-dataset').innerHTML = '<option value="">Loading dataset folders...</option>';
+  document.getElementById('f-venv').innerHTML = '<option value="">No virtualenv</option>';
+  document.getElementById('mixed-upload').value = '';
+  document.getElementById('dataset-folder-upload').value = '';
+  setInputsSaveStatus('');
+  resetPbsEditor('Project changed. Generate a new PBS script after selecting inputs.');
+}
+
+async function loadSubmitProjects(preserveSelection = false) {
+  const select = document.getElementById('f-project');
+  const status = document.getElementById('project-status');
+  const current = preserveSelection ? select.value : '';
+  select.innerHTML = '<option value="">Loading projects...</option>';
+  try {
+    const r = await fetch('/api/projects');
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Could not load projects');
+    _submitProjects = data.projects || [];
+    select.innerHTML = '<option value="">Select project</option>' + _submitProjects.map(p =>
+      option(p.id, `${p.name} (${p.slug})`)
+    ).join('');
+    status.textContent = `Workspace: ${data.workspace_dir || data.hpc_web_dir || 'HPC_MANAGER_WORKSPACE'}`;
+    if (current && _submitProjects.some(p => String(p.id) === String(current))) {
+      select.value = current;
+      await selectProjectPath();
+    }
+  } catch (e) {
+    select.innerHTML = '<option value="">Could not load projects</option>';
+    status.textContent = e.message;
+  }
+}
+
+async function createProjectInline() {
+  const input = document.getElementById('f-project-new');
+  const name = input.value.trim();
+  const status = document.getElementById('project-status');
+  if (!name) {
+    status.textContent = 'Enter a project name first.';
+    return;
+  }
+  status.textContent = 'Creating project folders...';
+  const r = await fetch('/api/projects', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    status.textContent = data.error || 'Project create failed';
+    return;
+  }
+  input.value = '';
+  await loadSubmitProjects();
+  document.getElementById('f-project').value = data.project.id;
+  await selectProjectPath();
+}
+
+async function selectProjectPath() {
+  const id = document.getElementById('f-project').value;
+  const previousSlug = _selectedProject?.slug || _lastProjectSlug;
+  _selectedProject = _submitProjects.find(p => String(p.id) === String(id)) || null;
+
+  if (!_selectedProject) {
+    _lastProjectSlug = '';
+    _projectTree = null;
+    renderProjectMap();
+    renderSelectors({ preserve: false });
+    setProjectControlsEnabled(false);
+    resetPbsEditor();
+    return;
+  }
+
+  resetProjectSelections();
+  setProjectControlsEnabled(false);
+  const nameInput = document.getElementById('f-name');
+  const previousJobName = previousSlug ? previousSlug.replace(/[^\w.\-]+/g, '_').slice(0, 50) : '';
+  if (!nameInput.value.trim() || nameInput.value.trim() === previousJobName) {
+    nameInput.value = _selectedProject.slug.replace(/[^\w.\-]+/g, '_').slice(0, 50);
+  }
+  _lastProjectSlug = _selectedProject.slug;
+  renderProjectMap();
+  await loadProjectFiles({ preserve: false });
+}
+
+function renderProjectMap() {
+  const host = document.getElementById('project-map');
+  if (!_selectedProject) {
+    host.classList.add('hidden');
+    document.getElementById('project-status').textContent = 'Select a project before uploading or submitting.';
+    document.getElementById('upload-status').textContent = 'Select a project before uploading.';
+    document.getElementById('venv-status').textContent = 'Select a project before creating a virtualenv.';
+    setInputsSaveStatus('');
+    return;
+  }
+  host.classList.remove('hidden');
+  host.innerHTML = [
+    ['Project', _selectedProject.project_dir],
+    ['Code', _selectedProject.code_dir],
+    ['Datasets', _selectedProject.dataset_dir],
+    ['Notebooks', _selectedProject.notebook_dir],
+    ['Virtualenvs', _selectedProject.env_dir],
+    ['Logs', _selectedProject.logs_dir],
+    ['Outputs', _selectedProject.outputs_dir],
+  ].map(([label, value]) => `
+    <div><span class="text-slate-500">${label}:</span> <span class="mono text-slate-300 break-all">${escapeHtml(value)}</span></div>
+  `).join('');
+  document.getElementById('project-status').textContent = `Using ${_selectedProject.slug}`;
+  document.getElementById('upload-status').textContent = 'Upload files or browse existing files for this project.';
+  document.getElementById('venv-status').textContent = 'Existing virtualenvs are detected by `bin/activate` under the project env folder.';
+}
+
+async function loadProjectFiles({ preserve = true } = {}) {
+  if (!_selectedProject) return;
+  const r = await fetch('/api/projects/' + encodeURIComponent(_selectedProject.id) + '/files');
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    document.getElementById('upload-status').textContent = data.error || 'Could not read project files';
+    setProjectControlsEnabled(false);
+    return;
+  }
+  _selectedProject = { ..._selectedProject, ...(data.project || {}) };
+  _projectTree = data.tree || {};
+  renderSelectors({ preserve });
+  applySavedProjectInputs({ preferSaved: !preserve });
+  setProjectControlsEnabled(true);
+}
+
+function valueExists(select, value) {
+  return Array.from(select.options).some(o => o.value === value);
+}
+
+function renderSelectors({ preserve = true } = {}) {
+  const script = document.getElementById('f-script');
+  const dataset = document.getElementById('f-dataset');
+  const venv = document.getElementById('f-venv');
+  const currentScript = preserve ? script.value : '';
+  const currentDataset = preserve ? dataset.value : '';
+  const currentVenv = preserve ? venv.value : '';
+
+  if (!_selectedProject || !_projectTree) {
+    script.innerHTML = '<option value="">Select a project first</option>';
+    dataset.innerHTML = '<option value="">Select a project first</option>';
+    venv.innerHTML = '<option value="">No virtualenv</option>';
+    return;
+  }
+
+  const runnable = [
+    ...(_projectTree.code || []).filter(f => /\.(py|sh|bash)$/i.test(f.name)).map(f => ({ ...f, bucket: 'code' })),
+    ...(_projectTree.notebooks || []).filter(f => /\.ipynb$/i.test(f.name)).map(f => ({ ...f, bucket: 'notebook' })),
+  ];
+  script.innerHTML = '<option value="">Select runnable file</option>' + runnable.map(f =>
+    option(f.path, `${f.bucket}: ${relLabel(f)}`)
+  ).join('');
+  if (currentScript && valueExists(script, currentScript)) script.value = currentScript;
+  else if (!preserve && runnable.length === 1) script.value = runnable[0].path;
+
+  const datasetRoot = option(_selectedProject.dataset_dir, 'dataset folder root');
+  const datasetDirs = (_projectTree.dataset_dirs || []).map(d => option(d.path, `folder: ${relLabel(d)}`)).join('');
+  dataset.innerHTML = '<option value="">Select dataset folder</option>' + datasetRoot + datasetDirs;
+  if (currentDataset && valueExists(dataset, currentDataset)) dataset.value = currentDataset;
+  else if (!preserve) dataset.value = _selectedProject.dataset_dir;
+
+  venv.innerHTML = '<option value="">No virtualenv</option>' + (_projectTree.venvs || []).map(v =>
+    option(v.path, relLabel(v))
+  ).join('');
+  if (currentVenv && valueExists(venv, currentVenv)) venv.value = currentVenv;
+}
+
+function applySavedProjectInputs({ preferSaved = false } = {}) {
+  if (!_selectedProject?.inputs) return;
+  const inputs = _selectedProject.inputs || {};
+  const script = document.getElementById('f-script');
+  const dataset = document.getElementById('f-dataset');
+  const venv = document.getElementById('f-venv');
+  let applied = false;
+
+  if (inputs.script_path && (preferSaved || !script.value)) {
+    ensureOption('f-script', inputs.script_path, 'saved file: ' + inputs.script_path);
+    applied = true;
+  }
+  if (inputs.dataset_path && (preferSaved || !dataset.value)) {
+    ensureOption('f-dataset', inputs.dataset_path, 'saved folder: ' + inputs.dataset_path);
+    applied = true;
+  }
+  if (inputs.venv_path && (preferSaved || !venv.value)) {
+    ensureOption('f-venv', inputs.venv_path, 'saved venv: ' + inputs.venv_path);
+    applied = true;
+  }
+
+  if (applied) setInputsSaveStatus('Loaded saved project inputs', 'green');
+}
+
+function scriptTypeFromPath(p) {
+  if (/\.ipynb$/i.test(p)) return 'notebook';
+  if (/\.(sh|bash)$/i.test(p)) return 'bash';
+  return 'python';
+}
+
+function syncScriptType() {
+  markPreviewStale();
+}
+
+function browserStartPath(kind) {
+  if (!_selectedProject) return USER_HOME || '.';
+  if (kind === 'dataset') return _selectedProject.dataset_dir;
+  if (kind === 'venv') return _selectedProject.env_dir;
+  return _selectedProject.code_dir || _selectedProject.project_dir;
+}
+
+function openPathBrowser(kind) {
+  _browserKind = kind;
+  document.getElementById('browser-title').textContent =
+    kind === 'dataset' ? 'Browse Dataset Folder'
+      : kind === 'venv' ? 'Browse Virtual Environment'
+        : 'Browse Runnable File';
+  document.getElementById('browser-help').textContent =
+    !_selectedProject ? 'No project is selected yet. You can browse HPC files, but select/create a project before submitting.'
+      : kind === 'dataset' ? 'Open folders, then click Use this folder or Select folder for the dataset.'
+        : kind === 'venv' ? 'Open folders, then select the virtualenv folder that contains bin/activate.'
+          : 'Open folders, then select a .py, .sh, or .ipynb file.';
+  document.getElementById('browser-use-folder').classList.toggle('hidden', !['dataset', 'venv'].includes(kind));
+  document.getElementById('path-browser-modal').classList.remove('hidden');
+  const status = document.getElementById('upload-status');
+  if (status && !_selectedProject) status.textContent = 'Browse is open. Select/create a project before submitting the job.';
+  browsePath(browserStartPath(kind));
+}
+
+function closePathBrowser() {
+  document.getElementById('path-browser-modal').classList.add('hidden');
+}
+
+function browserParentPath() {
+  if (!_browserPath || _browserPath === '.') return '.';
+  const clean = _browserPath.replace(/\/+$/, '');
+  const parent = clean.split('/').slice(0, -1).join('/');
+  return parent || '.';
+}
+
+async function browsePath(nextPath = '.') {
+  const list = document.getElementById('browser-list');
+  const label = document.getElementById('browser-path-label');
+  list.innerHTML = '<div class="text-sm text-gray-500">Loading...</div>';
+  try {
+    const r = await fetch('/api/files/list?path=' + encodeURIComponent(nextPath || '.'));
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Could not list path');
+    _browserPath = data.abs || toAbsolutePath(data.path || nextPath || '.');
+    label.textContent = data.abs || data.path || '.';
+    const entries = data.entries || [];
+    if (!entries.length) {
+      list.innerHTML = '<div class="text-sm text-gray-500 py-8 text-center">No visible files or folders here.</div>';
+      return;
+    }
+    list.innerHTML = entries.map(entry => {
+      const isDir = entry.type === 'dir';
+      const abs = entry.rel_path?.startsWith('/') ? entry.rel_path : toAbsolutePath(entry.rel_path);
+      const canSelectFile = _browserKind === 'script' && !isDir && /\.(py|sh|bash|ipynb)$/i.test(entry.name || '');
+      const canSelectFolder = _browserKind === 'dataset' && isDir;
+      const canSelectVenv = _browserKind === 'venv' && isDir;
+      return `
+        <div class="flex items-center gap-3 border border-gray-200 rounded-lg px-3 py-2 hover:border-indigo-200 hover:bg-indigo-50/30">
+          <button type="button" class="min-w-0 flex-1 text-left" onclick="${isDir ? `browsePath('${escapeJs(abs)}')` : canSelectFile ? `selectBrowserPath('${escapeJs(abs)}')` : ''}">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-xs uppercase tracking-wide text-gray-400">${isDir ? 'dir' : 'file'}</span>
+              <span class="text-sm ${isDir ? 'text-indigo-700' : 'text-gray-800'} truncate">${escapeHtml(entry.name)}</span>
+            </div>
+            <div class="mono text-[11px] text-gray-400 truncate">${escapeHtml(abs)}</div>
+          </button>
+          ${canSelectFolder ? `<button type="button" onclick="selectBrowserPath('${escapeJs(abs)}')" class="px-2.5 py-1.5 rounded-md bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700">Select folder</button>` : ''}
+          ${canSelectVenv ? `<button type="button" onclick="selectBrowserPath('${escapeJs(abs)}')" class="px-2.5 py-1.5 rounded-md bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700">Select venv</button>` : ''}
+          ${canSelectFile ? `<button type="button" onclick="selectBrowserPath('${escapeJs(abs)}')" class="px-2.5 py-1.5 rounded-md bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700">Select file</button>` : ''}
+        </div>`;
+    }).join('');
+  } catch (e) {
+    label.textContent = nextPath || '.';
+    list.innerHTML = `<div class="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">${escapeHtml(e.message)}</div>`;
+  }
+}
+
+function toAbsolutePath(relOrAbs) {
+  const home = String(USER_HOME || '').replace(/\/+$/, '');
+  if (!relOrAbs || relOrAbs === '.') return _browserPath?.startsWith('/') ? _browserPath : (_selectedProject?.project_dir || home || '.');
+  if (relOrAbs.startsWith('/')) return relOrAbs;
+  if (relOrAbs.startsWith('~/')) return home + '/' + relOrAbs.slice(2);
+  return home + '/' + relOrAbs.replace(/^\/+/, '');
+}
+
+function selectCurrentBrowserFolder() {
+  selectBrowserPath(_browserPath || browserStartPath(_browserKind));
+}
+
+function ensureOption(selectId, value, label) {
+  const select = document.getElementById(selectId);
+  const existing = Array.from(select.options).find(o => o.value === value);
+  if (!existing) select.insertAdjacentHTML('beforeend', option(value, label || value));
+  select.value = value;
+}
+
+function selectBrowserPath(absPath) {
+  if (_browserKind === 'dataset') {
+    ensureOption('f-dataset', absPath, 'browsed folder: ' + absPath);
+  } else if (_browserKind === 'venv') {
+    ensureOption('f-venv', absPath, 'browsed venv: ' + absPath);
+  } else {
+    ensureOption('f-script', absPath, 'browsed file: ' + absPath);
+    syncScriptType();
+  }
+  markInputsUnsaved();
+  markPreviewStale();
+  closePathBrowser();
+}
+
+async function uploadProjectFiles(kind, files, preserveFolders = false) {
+  const status = document.getElementById('upload-status');
+  if (!_selectedProject) {
+    status.textContent = 'Select a project before uploading.';
+    return;
+  }
+  const arr = Array.from(files || []);
+  if (!arr.length) return;
+  const targetDatasetFolder = kind === 'dataset' ? datasetFolderFromUpload(arr) : '';
+  status.innerHTML = `<span class="text-slate-300">Uploading ${arr.length} file(s)...</span>`;
+
+  const form = new FormData();
+  arr.forEach((file) => {
+    form.append('files', file);
+    form.append('paths', preserveFolders ? (file.webkitRelativePath || file.name) : file.name);
+  });
+
+  const r = await fetch(`/api/projects/${encodeURIComponent(_selectedProject.id)}/upload?kind=${encodeURIComponent(kind)}`, {
+    method: 'POST',
+    body: form,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    status.innerHTML = `<span class="text-red-400">Upload failed: ${escapeHtml(data.error || 'unknown error')}</span>`;
+    return;
+  }
+  status.innerHTML = (data.files || []).map(f => f.error
+    ? `<div class="text-red-300">${escapeHtml(f.name)}: ${escapeHtml(f.error)}</div>`
+    : `<div class="text-green-400">${escapeHtml(f.name)} -> ${escapeHtml(f.bucket || f.folder)}</div>`
+  ).join('');
+  await loadProjectFiles({ preserve: true });
+  if (kind === 'dataset') {
+    const datasetFolder = targetDatasetFolder || datasetFolderFromUpload(arr, data.files || []);
+    ensureOption('f-dataset', datasetFolder, 'uploaded folder: ' + datasetFolder);
+  } else {
+    const uploadedRunnable = firstRunnableUpload(data.files || []);
+    if (uploadedRunnable) {
+      ensureOption('f-script', uploadedRunnable.path, 'uploaded file: ' + uploadedRunnable.name);
+      syncScriptType();
+    }
+  }
+  markInputsUnsaved();
+  markPreviewStale('Files changed. Generate the PBS script again before submitting.');
+}
+
+async function createVirtualenv() {
+  const status = document.getElementById('venv-status');
+  if (!_selectedProject) {
+    status.textContent = 'Select a project first.';
+    status.className = 'text-xs text-red-300';
+    return;
+  }
+  const name = document.getElementById('f-venv-new').value.trim();
+  if (!name) {
+    status.textContent = 'Enter a virtualenv name first.';
+    status.className = 'text-xs text-red-300';
+    return;
+  }
+  status.textContent = 'Creating virtualenv on HPC... this may take a few minutes.';
+  status.className = 'text-xs text-slate-500';
+  const r = await fetch(`/api/projects/${encodeURIComponent(_selectedProject.id)}/venv`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name,
+      python: document.getElementById('f-venv-python').value.trim() || 'python3',
+      install_command: document.getElementById('f-venv-install').value.trim(),
+    }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    status.textContent = data.error || 'Could not create virtualenv';
+    status.className = 'text-xs text-red-300';
+    return;
+  }
+  status.textContent = `Virtualenv ready: ${data.path}`;
+  status.className = 'text-xs text-green-400';
+  document.getElementById('f-venv-new').value = '';
+  await loadProjectFiles({ preserve: true });
+  ensureOption('f-venv', data.path, data.name || data.path);
+  markInputsUnsaved();
+  markPreviewStale('Virtualenv changed. Generate the PBS script again before submitting.');
+}
+
+async function saveProjectInputs() {
+  const status = document.getElementById('inputs-save-status');
+  if (!_selectedProject) {
+    setInputsSaveStatus('Select a project first.', 'red');
+    return;
+  }
+  const data = readForm();
+  if (!data.script_path) {
+    setInputsSaveStatus('Select runnable code before saving.', 'red');
+    return;
+  }
+  if (!data.dataset_path) {
+    setInputsSaveStatus('Select dataset folder before saving.', 'red');
+    return;
+  }
+  setInputsSaveStatus('Saving...', 'slate');
+  const r = await fetch(`/api/projects/${encodeURIComponent(_selectedProject.id)}/inputs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      script_path: data.script_path,
+      dataset_path: data.dataset_path,
+      venv_path: data.venv_path || '',
+      script_type: data.script_type,
+    }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    setInputsSaveStatus(j.error || 'Could not save inputs.', 'red');
+    return;
+  }
+  _selectedProject = { ..._selectedProject, ...(j.project || {}), inputs: j.inputs || j.project?.inputs || {} };
+  setInputsSaveStatus('Saved to project.', 'green');
+  if (status) setTimeout(() => {
+    if (status.textContent === 'Saved to project.') setInputsSaveStatus('Saved inputs will load with this project.', 'slate');
+  }, 2500);
+}
+
 function readForm() {
+  const scriptPath = document.getElementById('f-script').value;
+  const venvPath = document.getElementById('f-venv').value;
   return {
+    project_id: _selectedProject?.id || null,
     name: document.getElementById('f-name').value.trim(),
     queue: document.getElementById('f-queue').value,
     gpus: parseInt(document.getElementById('f-gpus').value, 10),
     walltime: document.getElementById('f-walltime').value.trim(),
-    base_dir: document.getElementById('f-basedir').value.trim(),
-    script_path: document.getElementById('f-script').value.trim(),
-    script_type: document.querySelector('input[name="script_type"]:checked').value,
-    venv_path: document.getElementById('f-venv').value.trim() || null,
+    base_dir: _selectedProject?.project_dir || null,
+    script_path: scriptPath,
+    dataset_path: document.getElementById('f-dataset').value,
+    script_type: scriptTypeFromPath(scriptPath),
+    join_logs: document.getElementById('f-join-logs').checked,
+    venv_mode: venvPath ? 'custom' : 'none',
+    venv_path: venvPath || null,
   };
+}
+
+function validateForm(data) {
+  if (!_selectedProject) return 'Select a project first.';
+  if (!data.name) return 'Job name is required.';
+  if (!data.script_path) return 'Select a runnable file.';
+  if (!data.dataset_path) return 'Select a dataset.';
+  return '';
 }
 
 async function previewScript() {
   const data = readForm();
+  const error = validateForm(data);
+  const status = document.getElementById('pbs-status');
+  if (error) {
+    status.textContent = error;
+    status.className = 'text-xs text-red-300';
+    return;
+  }
+  status.textContent = 'Generating PBS script...';
+  status.className = 'text-xs text-slate-500';
   const r = await fetch('/api/jobs/preview', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  const j = await r.json();
-  document.getElementById('preview').textContent = r.ok ? j.script : ('Error: ' + (j.error || ''));
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    status.textContent = j.error || 'Preview failed';
+    status.className = 'text-xs text-red-300';
+    return;
+  }
+  document.getElementById('preview').value = j.script || '';
+  _previewSignature = formSignature(data);
+  _previewDirty = false;
+  status.textContent = 'PBS wrapper generated. The app will create run.sh when you submit.';
+  status.className = 'text-xs text-green-400';
 }
 
 async function submitJob() {
+  const btn = document.getElementById('btn-submit-job');
   const data = readForm();
-  if (!data.name || !data.script_path) return alert('Name and script path are required.');
-  if (!confirm(`Submit "${data.name}" to the ${data.queue} queue?`)) return;
+  const error = validateForm(data);
+  if (error) return alert(error);
 
-  const r = await fetch('/api/jobs/submit', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
-  });
-  const j = await r.json();
-  if (!r.ok) return alert('Submit failed: ' + (j.error || 'unknown'));
-  alert(`Submitted! PBS job ID: ${j.pbs_job_id}`);
-  window.location.href = '/jobs';
+  const editor = document.getElementById('preview');
+  const editedScript = editor.value;
+  const hasEditedScript = editedScript.trim().length > 0 && _previewDirty;
+  if (hasEditedScript) {
+    data.pbs_script = editedScript;
+    const signature = formSignature(data);
+    if (_previewSignature && signature !== _previewSignature && !_previewDirty) {
+      if (!confirm('Inputs changed after the PBS script was generated. Submit the script currently shown in the editor?')) return;
+    }
+  }
+
+  if (!confirm(`Submit "${data.name}" to ${data.queue}?`)) return;
+
+  btn.disabled = true;
+  btn.textContent = 'Submitting...';
+  try {
+    const r = await fetch('/api/jobs/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return alert('Submit failed: ' + (j.error || 'unknown'));
+    showSubmitResult(j);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Submit job';
+  }
 }
 
-function copyPreview() {
-  const t = document.getElementById('preview').textContent;
-  navigator.clipboard.writeText(t).then(() => {
-    const s = document.createElement('span');
-    s.textContent = ' copied!';
-    s.className = 'text-xs text-green-400 ml-2';
-    document.querySelector('[onclick="copyPreview()"]').after(s);
-    setTimeout(() => s.remove(), 1500);
-  });
+function showSubmitResult(job) {
+  const result = document.getElementById('submit-result');
+  const link = document.getElementById('submit-log-link');
+  const status = document.getElementById('pbs-status');
+  const logUrl = job.log_url || ('/jobs#' + encodeURIComponent(job.pbs_job_id || ''));
+  result.classList.remove('hidden');
+  link.href = logUrl;
+  document.getElementById('submit-result-id').textContent = job.pbs_job_id || '';
+  document.getElementById('submit-result-body').innerHTML = [
+    ['Output log', job.output_path],
+    ['Error log', job.error_path],
+    ['Output folder', job.output_dir],
+    ['Log folder', job.log_dir],
+    ['Run script', job.run_script_path],
+    ['PBS script', job.script_path],
+    ['Submit command', job.submit_command],
+  ].map(([label, value]) => `
+    <div><div class="text-slate-500">${label}</div><div class="mono text-slate-200 break-all">${escapeHtml(value || '-')}</div></div>
+  `).join('');
+  status.textContent = `Submitted PBS job ${job.pbs_job_id || ''}`;
+  status.className = 'text-xs text-green-400';
 }
 
-// Drag-and-drop upload
-const dz = document.getElementById('dropzone');
-const fi = document.getElementById('file-input');
-dz.addEventListener('click', () => fi.click());
-dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('border-accent'); });
-dz.addEventListener('dragleave', () => dz.classList.remove('border-accent'));
-dz.addEventListener('drop', e => {
-  e.preventDefault(); dz.classList.remove('border-accent');
-  uploadFiles(e.dataTransfer.files);
+['f-script', 'f-dataset', 'f-venv', 'f-name', 'f-queue', 'f-gpus', 'f-walltime', 'f-join-logs'].forEach(id => {
+  document.addEventListener('change', (event) => {
+    if (event.target?.id === id) markPreviewStale();
+    if (['f-script', 'f-dataset', 'f-venv'].includes(event.target?.id)) markInputsUnsaved();
+  });
 });
-fi.addEventListener('change', () => uploadFiles(fi.files));
 
-async function uploadFiles(files) {
-  if (!files || files.length === 0) return;
-  const status = document.getElementById('upload-status');
-  status.innerHTML = `<span class="text-slate-300">Uploading ${files.length} file(s)…</span>`;
-  const fd = new FormData();
-  for (const f of files) fd.append('files', f);
+document.addEventListener('change', (event) => {
+  if (event.target?.id === 'f-gpus') {
+    _gpuTouched = true;
+    renderGpuHint();
+  }
+  if (event.target?.id === 'f-queue') {
+    handleQueueChange();
+  }
+});
 
-  const basedir = document.getElementById('f-basedir').value.trim();
-  const home = <%- JSON.stringify(user.home_dir) %>;
-  let rel = '.';
-  if (basedir.startsWith(home)) rel = basedir.slice(home.length).replace(/^\/+/, '') || '.';
+['f-name', 'f-walltime'].forEach(id => {
+  document.addEventListener('input', (event) => {
+    if (event.target?.id === id) markPreviewStale();
+  });
+});
 
-  const r = await fetch('/api/files/upload?path=' + encodeURIComponent(rel), { method: 'POST', body: fd });
-  const j = await r.json();
-  if (!r.ok) return status.innerHTML = `<span class="text-red-400">Upload failed: ${j.error || ''}</span>`;
-  status.innerHTML = `<span class="text-green-400">✓ Uploaded ${j.files.length} file(s) to ${rel}/</span>`;
-}
+setProjectControlsEnabled(false);
+loadSubmitProjects();
+loadClusterGpuChoices();
 </script>

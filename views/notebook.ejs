@@ -1,0 +1,1054 @@
+<div class="space-y-6 max-w-7xl">
+  <div class="flex items-start justify-between gap-4 flex-wrap">
+    <div>
+      <h1 class="text-2xl font-semibold">Notebook</h1>
+      <p class="text-slate-400 text-sm mt-1">Launch an interactive Jupyter session on HPC using CPU or GPU.</p>
+    </div>
+    <div class="flex items-center gap-2 flex-wrap">
+      <button type="button" onclick="loadNotebookProjects(true)" class="bg-ink-700 hover:bg-ink-600 text-white text-sm px-4 py-2 rounded-md">Refresh projects</button>
+      <a href="/submit" class="bg-ink-700 hover:bg-ink-600 text-white text-sm px-4 py-2 rounded-md">Batch submit</a>
+    </div>
+  </div>
+
+  <div class="flex items-center justify-between gap-4 flex-wrap">
+    <div class="inline-flex items-center gap-1 rounded-xl border border-ink-600 bg-ink-800/80 p-1">
+      <button id="view-project" type="button" onclick="setNotebookViewMode('project')" class="px-3 py-2 rounded-lg text-sm text-slate-300 transition">Project</button>
+      <button id="view-sessions" type="button" onclick="setNotebookViewMode('sessions')" class="px-3 py-2 rounded-lg text-sm text-slate-300 transition">Notebook sessions</button>
+    </div>
+    <div id="view-mode-hint" class="text-xs text-slate-500">Switch between project setup and notebook session monitoring.</div>
+  </div>
+
+  <div id="notebook-layout" class="grid 2xl:grid-cols-[minmax(0,1.18fr)_minmax(360px,.82fr)] xl:grid-cols-[minmax(0,1fr)_380px] gap-6 items-start">
+    <section id="project-panel" class="bg-ink-800 border border-ink-600 rounded-xl p-5 space-y-5 min-w-0">
+      <div class="space-y-4">
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 class="font-semibold">1. Project</h2>
+            <span class="text-[11px] uppercase tracking-wide rounded-full border border-ink-600 bg-ink-900/60 px-2 py-1 text-slate-400">setup</span>
+          </div>
+          <div id="project-status" class="text-xs text-slate-500">Loading projects...</div>
+        </div>
+
+        <div class="space-y-2">
+          <label class="block text-sm text-slate-300">Select project</label>
+          <select id="nb-project" class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2 text-sm" onchange="selectNotebookProject()">
+            <option value="">Loading projects...</option>
+          </select>
+        </div>
+
+        <div id="project-map" class="hidden text-xs bg-ink-900/70 border border-ink-600 rounded-lg p-3 space-y-1"></div>
+      </div>
+
+      <div class="space-y-4">
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 class="font-semibold">2. Notebook Inputs</h2>
+            <span class="text-[11px] uppercase tracking-wide rounded-full border border-ink-600 bg-ink-900/60 px-2 py-1 text-slate-400">files</span>
+          </div>
+          <div id="input-status" class="text-xs text-slate-500">Select a project to load notebooks, datasets, and virtualenvs.</div>
+        </div>
+
+        <div class="grid 2xl:grid-cols-3 xl:grid-cols-2 gap-4">
+          <div class="border border-ink-600 rounded-lg p-4 bg-ink-900/50 space-y-3">
+            <div>
+              <div class="font-medium text-sm mb-1">Notebook file</div>
+              <div class="text-xs text-slate-500">Select an existing `.ipynb` file or create a new one.</div>
+            </div>
+            <select id="nb-file" class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2 text-sm mono">
+              <option value="">Select project first</option>
+            </select>
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" onclick="document.getElementById('nb-upload-file').click()" class="bg-ink-700 hover:bg-ink-600 text-white text-sm px-3 py-2 rounded-md">Upload</button>
+              <button type="button" onclick="openBrowser('notebook')" class="bg-ink-700 hover:bg-ink-600 text-white text-sm px-3 py-2 rounded-md">Browse</button>
+              <button type="button" onclick="focusNewNotebook()" class="col-span-2 bg-accent hover:bg-accent-soft text-white text-sm px-3 py-2 rounded-md">New notebook</button>
+            </div>
+            <input id="nb-upload-file" type="file" accept=".ipynb" class="hidden" onchange="uploadNotebookFiles(this.files)" />
+            <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+              <input id="nb-new-name" placeholder="Untitled.ipynb" class="bg-ink-900 border border-ink-600 rounded-md px-3 py-2 text-sm mono" />
+              <button type="button" onclick="createNotebook()" class="bg-ink-700 hover:bg-ink-600 text-white text-sm px-3 py-2 rounded-md">Create</button>
+            </div>
+          </div>
+
+          <div class="border border-ink-600 rounded-lg p-4 bg-ink-900/50 space-y-3">
+            <div>
+              <div class="font-medium text-sm mb-1">Dataset folder</div>
+              <div class="text-xs text-slate-500">Optional. Export a convenient dataset path into the notebook session.</div>
+            </div>
+            <select id="nb-dataset" class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2 text-sm mono">
+              <option value="">No dataset selected</option>
+            </select>
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" onclick="document.getElementById('nb-upload-dataset').click()" class="bg-ink-700 hover:bg-ink-600 text-white text-sm px-3 py-2 rounded-md">Upload</button>
+              <button type="button" onclick="openBrowser('dataset')" class="bg-ink-700 hover:bg-ink-600 text-white text-sm px-3 py-2 rounded-md">Browse</button>
+            </div>
+            <input id="nb-upload-dataset" type="file" multiple webkitdirectory class="hidden" onchange="uploadDatasetFiles(this.files)" />
+          </div>
+
+          <div class="border border-ink-600 rounded-lg p-4 bg-ink-900/50 space-y-3">
+            <div>
+              <div class="font-medium text-sm mb-1">Virtual environment</div>
+              <div class="text-xs text-slate-500">Optional. Select an existing environment or create one in Projects/Submit.</div>
+            </div>
+            <select id="nb-venv" class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2 text-sm mono">
+              <option value="">No virtualenv</option>
+            </select>
+            <button type="button" onclick="openBrowser('venv')" class="w-full bg-ink-700 hover:bg-ink-600 text-white text-sm px-3 py-2 rounded-md">Browse venv</button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+          <div id="notebook-save-status" class="text-xs text-slate-500">Saved notebook inputs will load with this project.</div>
+          <button id="btn-save-notebook-inputs" type="button" onclick="saveNotebookInputs()" class="bg-ink-700 hover:bg-ink-600 disabled:bg-ink-700/60 disabled:text-slate-400 disabled:cursor-not-allowed text-white text-sm px-4 py-2 rounded-md" disabled>Save notebook inputs</button>
+        </div>
+      </div>
+
+      <div class="space-y-4">
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 class="font-semibold">3. Compute</h2>
+            <span class="text-[11px] uppercase tracking-wide rounded-full border border-ink-600 bg-ink-900/60 px-2 py-1 text-slate-400">launch</span>
+          </div>
+          <div id="gpu-summary" class="text-xs text-slate-500">Loading cluster availability...</div>
+        </div>
+
+        <div class="flex items-center gap-2 flex-wrap">
+          <button id="btn-compute-gpu" type="button" onclick="setComputeType('gpu')" class="px-4 py-2 rounded-md text-sm font-medium bg-accent text-white">GPU</button>
+          <button id="btn-compute-cpu" type="button" onclick="setComputeType('cpu')" class="px-4 py-2 rounded-md text-sm font-medium bg-ink-700 hover:bg-ink-600 text-white">CPU</button>
+        </div>
+
+        <div class="grid sm:grid-cols-4 gap-3">
+          <div>
+            <label class="block text-sm text-slate-300 mb-1">Queue</label>
+            <select id="nb-queue" class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2 text-sm">
+              <option value="gpu">gpu</option>
+              <option value="workq">workq</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm text-slate-300 mb-1">CPUs</label>
+            <input id="nb-cpus" value="8" class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2 text-sm mono" />
+          </div>
+          <div>
+            <label class="block text-sm text-slate-300 mb-1">GPUs</label>
+            <select id="nb-gpus" class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2 text-sm">
+              <% [0,1,2,3,4,5,6,7,8].forEach(n => { %>
+                <option value="<%= n %>" <%= n === 1 ? 'selected' : '' %>><%= n %></option>
+              <% }) %>
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm text-slate-300 mb-1">Walltime</label>
+            <input id="nb-walltime" value="<%= user.default_walltime || '04:00:00' %>" class="w-full bg-ink-900 border border-ink-600 rounded-md px-3 py-2 text-sm mono" />
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+          <div id="launch-status" class="text-xs text-slate-500">Notebook sessions keep running if you close the page. Use Stop session to end them.</div>
+          <button id="btn-launch-notebook" type="button" onclick="launchNotebook()" class="bg-accent hover:bg-accent-soft text-white text-sm px-5 py-2 rounded-md font-medium">Launch notebook</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="session-panel" class="bg-ink-800 border border-ink-600 rounded-xl p-5 space-y-4 min-w-0 xl:sticky xl:top-4">
+      <div class="flex items-center justify-between gap-3 flex-wrap">
+        <div class="flex items-center gap-2 flex-wrap">
+          <h2 class="font-semibold">Notebook Sessions</h2>
+          <span id="session-count" class="text-[11px] uppercase tracking-wide rounded-full border border-ink-600 bg-ink-900/60 px-2 py-1 text-slate-400">0 sessions</span>
+        </div>
+        <button type="button" onclick="loadSessions(true)" class="bg-ink-700 hover:bg-ink-600 text-white text-sm px-3 py-2 rounded-md">Refresh</button>
+      </div>
+
+      <div id="session-list" class="space-y-3 max-h-[18rem] overflow-auto pr-1 scrollbar-thin">
+        <div class="text-sm text-slate-500">No notebook sessions yet.</div>
+      </div>
+
+      <div class="border-t border-ink-600 pt-4 space-y-3">
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+          <h3 class="font-medium">Session Details</h3>
+          <div class="flex items-center gap-2 flex-wrap">
+            <button id="btn-open-session" type="button" onclick="openSessionPage()" class="bg-accent hover:bg-accent-soft disabled:bg-slate-700 disabled:text-slate-300 disabled:cursor-not-allowed text-white text-sm px-3 py-2 rounded-md transition" disabled>Open session</button>
+            <button id="btn-refresh-session" type="button" onclick="refreshSelectedSession()" class="bg-ink-700 hover:bg-ink-600 disabled:bg-ink-700/60 disabled:text-slate-400 disabled:cursor-not-allowed text-white text-sm px-3 py-2 rounded-md transition" disabled>Refresh status</button>
+            <button id="btn-stop-session" type="button" onclick="stopSelectedSession()" class="bg-red-50 hover:bg-red-100 disabled:bg-red-50/30 disabled:text-red-300 disabled:border-red-100 disabled:cursor-not-allowed text-red-700 border border-red-200 text-sm px-3 py-2 rounded-md transition" disabled>Stop session</button>
+            <button id="btn-delete-session" type="button" onclick="deleteSelectedSession()" class="bg-red-700 hover:bg-red-600 disabled:bg-red-900/40 disabled:text-red-200/60 disabled:cursor-not-allowed text-white text-sm px-3 py-2 rounded-md transition" disabled>Delete session</button>
+          </div>
+        </div>
+        <div id="session-action-hint" class="hidden rounded-lg border border-ink-600 bg-ink-900/60 px-3 py-2 text-xs text-slate-400"></div>
+        <div id="session-detail" class="text-sm text-slate-500">Select a notebook session to inspect it.</div>
+        <div class="grid md:grid-cols-2 gap-3">
+          <div class="border border-ink-600 rounded-lg p-3 bg-ink-900/50">
+            <div class="flex items-center justify-between gap-3 mb-2">
+              <div class="font-medium text-sm">Output log</div>
+              <button type="button" onclick="loadSelectedLog('out')" class="text-xs px-2 py-1 rounded-md bg-ink-700 hover:bg-ink-600 text-white">Reload</button>
+            </div>
+            <pre id="session-log" class="mono text-xs text-slate-200 whitespace-pre-wrap break-all min-h-[12rem] max-h-[18rem] overflow-auto scrollbar-thin">No log loaded.</pre>
+          </div>
+          <div class="border border-ink-600 rounded-lg p-3 bg-ink-900/50">
+            <div class="flex items-center justify-between gap-3 mb-2">
+              <div class="font-medium text-sm">Error log</div>
+              <button type="button" onclick="loadSelectedLog('err')" class="text-xs px-2 py-1 rounded-md bg-ink-700 hover:bg-ink-600 text-white">Reload</button>
+            </div>
+            <pre id="session-err" class="mono text-xs text-slate-200 whitespace-pre-wrap break-all min-h-[12rem] max-h-[18rem] overflow-auto scrollbar-thin">No log loaded.</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div id="path-browser-modal" class="hidden fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+  <div class="bg-white border border-gray-200 rounded-xl shadow-xl w-full max-w-4xl max-h-[82vh] flex flex-col overflow-hidden">
+    <div class="px-5 py-4 border-b border-gray-200 flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <div class="font-semibold text-gray-900" id="browser-title">Browse HPC</div>
+        <div id="browser-path-label" class="mono text-xs text-gray-500 truncate">.</div>
+      </div>
+      <button type="button" onclick="closeBrowser()" class="text-sm px-3 py-1.5 rounded-md bg-ink-700 hover:bg-ink-600 text-white">Close</button>
+    </div>
+    <div class="px-5 py-3 border-b border-gray-100 flex items-center gap-2 flex-wrap">
+      <button type="button" onclick="browsePath(parentBrowserPath())" class="text-sm px-3 py-2 rounded-md bg-ink-700 hover:bg-ink-600 text-white">Up</button>
+      <button type="button" id="browser-use-folder" onclick="useCurrentBrowserFolder()" class="text-sm px-3 py-2 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white">Use this folder</button>
+      <span id="browser-help" class="text-xs text-gray-500">Select a notebook file, dataset folder, or virtualenv folder from your HPC account.</span>
+    </div>
+    <div id="browser-list" class="overflow-auto p-4 space-y-2">
+      <div class="text-sm text-gray-500">Loading...</div>
+    </div>
+  </div>
+</div>
+
+<script>
+let _projects = [];
+let _project = null;
+let _tree = null;
+let _sessions = [];
+let _selectedSession = null;
+let _browserKind = 'notebook';
+let _browserPath = '.';
+let _pollTimer = null;
+let _notebookViewMode = 'project';
+const USER_HOME = <%- JSON.stringify(user.home_dir) %>;
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+}
+
+function escapeJs(value) {
+  return String(value ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r?\n/g, '');
+}
+
+function option(value, label) {
+  return `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+}
+
+function sessionBadge(status) {
+  const map = {
+    preparing: 'bg-slate-100 text-slate-700 border-slate-300',
+    queued: 'bg-amber-50 text-amber-700 border-amber-200',
+    starting: 'bg-blue-50 text-blue-700 border-blue-200',
+    ready: 'bg-green-50 text-green-700 border-green-200',
+    held: 'bg-orange-50 text-orange-700 border-orange-200',
+    failed: 'bg-red-50 text-red-700 border-red-200',
+    stopped: 'bg-slate-100 text-slate-700 border-slate-300',
+    stopping: 'bg-amber-50 text-amber-700 border-amber-200',
+  };
+  return map[status] || 'bg-slate-100 text-slate-700 border-slate-300';
+}
+
+function sessionTone(status) {
+  if (status === 'ready') return 'green';
+  if (status === 'held' || status === 'failed') return 'red';
+  if (status === 'queued' || status === 'starting' || status === 'stopping') return 'amber';
+  return 'slate';
+}
+
+function sessionActionCopy(session) {
+  const status = String(session?.status || '');
+  if (status === 'ready') {
+    return {
+      button: 'Open notebook',
+      hint: 'Jupyter is ready. Open the live notebook page or use the direct notebook URL below.',
+    };
+  }
+  if (status === 'queued') {
+    return {
+      button: 'Open waiting page',
+      hint: session.last_comment || 'The notebook session is waiting for CPU/GPU allocation. You can open the session page to watch logs and status updates.',
+    };
+  }
+  if (status === 'starting') {
+    return {
+      button: 'Open waiting page',
+      hint: 'PBS has started the job. The app is waiting for Jupyter to finish booting and publish its port.',
+    };
+  }
+  if (status === 'held') {
+    return {
+      button: 'Open details',
+      hint: session.last_comment || session.last_error || 'The session is held by PBS. Open the session page to inspect the logs and the hold reason.',
+    };
+  }
+  if (status === 'failed') {
+    return {
+      button: 'Open details',
+      hint: session.last_error || 'The session failed to start. Open the session page to inspect the launch log and error log.',
+    };
+  }
+  if (status === 'stopped') {
+    return {
+      button: 'Open details',
+      hint: 'This session has already been stopped. You can still open the session page to review the final logs.',
+    };
+  }
+  return {
+    button: 'Open session',
+    hint: 'Open the session page to inspect status, logs, and notebook readiness.',
+  };
+}
+
+function detailCard(label, value, monospace = false) {
+  const classes = monospace ? 'mono break-all text-slate-100' : 'text-slate-200';
+  return `
+    <div class="rounded-lg border border-ink-600 bg-ink-900/60 px-3 py-2">
+      <div class="text-[11px] uppercase tracking-wide text-slate-500 mb-1">${escapeHtml(label)}</div>
+      <div class="${classes}">${escapeHtml(value || '-')}</div>
+    </div>`;
+}
+
+function viewModeButtonClass(active) {
+  return active
+    ? 'px-3 py-2 rounded-lg text-sm bg-accent text-white shadow-sm'
+    : 'px-3 py-2 rounded-lg text-sm text-slate-300 hover:bg-ink-700/80';
+}
+
+function syncViewModeButtons() {
+  document.getElementById('view-project').className = viewModeButtonClass(_notebookViewMode === 'project');
+  document.getElementById('view-sessions').className = viewModeButtonClass(_notebookViewMode === 'sessions');
+}
+
+function setNotebookViewMode(mode) {
+  _notebookViewMode = ['project', 'sessions'].includes(mode) ? mode : 'project';
+  const layout = document.getElementById('notebook-layout');
+  const projectPanel = document.getElementById('project-panel');
+  const sessionPanel = document.getElementById('session-panel');
+  const hint = document.getElementById('view-mode-hint');
+
+  if (_notebookViewMode === 'sessions') {
+    layout.className = 'grid grid-cols-1 gap-6 items-start';
+    projectPanel.classList.add('hidden');
+    sessionPanel.classList.remove('hidden');
+    hint.textContent = 'Notebook sessions mode focuses on status, logs, and session actions.';
+  } else {
+    layout.className = 'grid grid-cols-1 gap-6 items-start';
+    projectPanel.classList.remove('hidden');
+    sessionPanel.classList.add('hidden');
+    hint.textContent = 'Project mode keeps notebook setup, files, and launch controls together.';
+  }
+
+  syncViewModeButtons();
+  try {
+    localStorage.setItem('notebook:viewMode', _notebookViewMode);
+  } catch {}
+}
+
+function initializeNotebookViewMode() {
+  let preferred = '';
+  try {
+    preferred = localStorage.getItem('notebook:viewMode') || '';
+  } catch {}
+  if (preferred === 'split') preferred = 'project';
+  if (!preferred) preferred = 'project';
+  setNotebookViewMode(preferred);
+}
+
+function projectStatus(message, tone = 'slate') {
+  const el = document.getElementById('project-status');
+  el.className = `text-xs ${tone === 'red' ? 'text-red-300' : tone === 'green' ? 'text-green-400' : 'text-slate-500'}`;
+  el.textContent = message;
+}
+
+function launchStatus(message, tone = 'slate') {
+  const el = document.getElementById('launch-status');
+  el.className = `text-xs ${tone === 'red' ? 'text-red-300' : tone === 'green' ? 'text-green-400' : tone === 'amber' ? 'text-amber-300' : 'text-slate-500'}`;
+  el.textContent = message;
+}
+
+function setNotebookSaveStatus(message, tone = 'slate') {
+  const el = document.getElementById('notebook-save-status');
+  const color = tone === 'green' ? 'text-green-400' : tone === 'red' ? 'text-red-300' : tone === 'amber' ? 'text-amber-300' : 'text-slate-500';
+  el.textContent = message || '';
+  el.className = `text-xs ${color}`;
+}
+
+function markNotebookInputsUnsaved() {
+  if (_project) setNotebookSaveStatus('Unsaved notebook input changes', 'amber');
+}
+
+function ensureOption(selectId, value, label) {
+  const select = document.getElementById(selectId);
+  const existing = Array.from(select.options).find(o => o.value === value);
+  if (!existing) select.insertAdjacentHTML('beforeend', option(value, label || value));
+  select.value = value;
+}
+
+function populateProjectMap(project) {
+  const el = document.getElementById('project-map');
+  if (!project) {
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    setNotebookSaveStatus('');
+    document.getElementById('btn-save-notebook-inputs').disabled = true;
+    return;
+  }
+  el.classList.remove('hidden');
+  document.getElementById('btn-save-notebook-inputs').disabled = false;
+  el.innerHTML = [
+    ['Project', project.project_dir],
+    ['Notebooks', project.notebook_dir],
+    ['Datasets', project.dataset_dir],
+    ['Environments', project.env_dir],
+    ['Sessions', project.sessions_dir],
+  ].map(([label, value]) => `<div><span class="text-slate-500">${label}:</span> <span class="mono break-all">${escapeHtml(value || '-')}</span></div>`).join('');
+}
+
+async function loadNotebookProjects(keepSelection = false) {
+  projectStatus('Loading projects...');
+  const current = keepSelection ? document.getElementById('nb-project').value : '';
+  const r = await fetch('/api/projects');
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    projectStatus(data.error || 'Could not load projects', 'red');
+    return;
+  }
+  _projects = data.projects || [];
+  const select = document.getElementById('nb-project');
+  select.innerHTML = '<option value="">Select project</option>' + _projects.map(p => option(p.id, p.name || p.slug)).join('');
+  if (current && _projects.some(p => p.id === current)) {
+    select.value = current;
+    await selectNotebookProject();
+  } else {
+    _project = null;
+    _tree = null;
+    populateProjectMap(null);
+    renderInputs();
+    renderSessionList();
+    projectStatus(_projects.length ? 'Select a project to manage notebook sessions.' : 'No projects found yet.');
+    setNotebookSaveStatus(_projects.length ? 'Saved notebook inputs will load with this project.' : '');
+  }
+}
+
+async function selectNotebookProject() {
+  const value = document.getElementById('nb-project').value;
+  if (!value) {
+    _project = null;
+    _tree = null;
+    populateProjectMap(null);
+    renderInputs();
+    await loadSessions();
+    return;
+  }
+  projectStatus('Loading project files...');
+  const r = await fetch('/api/projects/' + encodeURIComponent(value) + '/files');
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    projectStatus(data.error || 'Could not load project files', 'red');
+    return;
+  }
+  _project = data.project || _projects.find(p => p.id === value) || null;
+  _tree = data.tree || {};
+  populateProjectMap(_project);
+  renderInputs();
+  projectStatus('Project ready.', 'green');
+  setNotebookViewMode('project');
+  await loadSessions(true);
+}
+
+function renderInputs() {
+  const notebook = document.getElementById('nb-file');
+  const dataset = document.getElementById('nb-dataset');
+  const venv = document.getElementById('nb-venv');
+  if (!_project || !_tree) {
+    notebook.innerHTML = '<option value="">Select project first</option>';
+    dataset.innerHTML = '<option value="">No dataset selected</option>';
+    venv.innerHTML = '<option value="">No virtualenv</option>';
+    setNotebookSaveStatus('Select a project before saving notebook inputs.');
+    return;
+  }
+
+  const notebookFiles = (_tree.notebooks || []).filter(file => /\.ipynb$/i.test(file.name));
+  notebook.innerHTML = '<option value="">Select notebook file</option>' + notebookFiles.map(file => option(file.path, file.relPath || file.name)).join('');
+
+  const datasetRoot = option('', 'No dataset selected') + option(_project.dataset_dir, 'dataset root');
+  const datasetDirs = (_tree.dataset_dirs || []).map(dir => option(dir.path, dir.relPath || dir.name)).join('');
+  dataset.innerHTML = datasetRoot + datasetDirs;
+
+  const venvOptions = option('', 'No virtualenv') + (_tree.venvs || []).map(env => option(env.path, env.relPath || env.name)).join('');
+  venv.innerHTML = venvOptions;
+
+  const saved = _project.inputs || {};
+  if (saved.script_path && /\.ipynb$/i.test(saved.script_path)) ensureOption('nb-file', saved.script_path, 'saved: ' + saved.script_path);
+  if (saved.dataset_path) ensureOption('nb-dataset', saved.dataset_path, 'saved: ' + saved.dataset_path);
+  if (saved.venv_path) ensureOption('nb-venv', saved.venv_path, 'saved: ' + saved.venv_path);
+
+  document.getElementById('input-status').textContent = 'Notebook inputs loaded from project folders and saved mappings.';
+  setNotebookSaveStatus(saved.script_path ? 'Loaded saved notebook inputs' : 'Saved notebook inputs will load with this project.', saved.script_path ? 'green' : 'slate');
+}
+
+function setComputeType(type) {
+  const gpuButton = document.getElementById('btn-compute-gpu');
+  const cpuButton = document.getElementById('btn-compute-cpu');
+  const queue = document.getElementById('nb-queue');
+  const cpus = document.getElementById('nb-cpus');
+  const gpus = document.getElementById('nb-gpus');
+  if (type === 'cpu') {
+    gpuButton.className = 'px-4 py-2 rounded-md text-sm font-medium bg-ink-700 hover:bg-ink-600 text-white';
+    cpuButton.className = 'px-4 py-2 rounded-md text-sm font-medium bg-accent text-white';
+    queue.value = 'workq';
+    gpus.value = '0';
+    cpus.value = cpus.value && Number(cpus.value) > 0 ? cpus.value : '8';
+  } else {
+    gpuButton.className = 'px-4 py-2 rounded-md text-sm font-medium bg-accent text-white';
+    cpuButton.className = 'px-4 py-2 rounded-md text-sm font-medium bg-ink-700 hover:bg-ink-600 text-white';
+    queue.value = 'gpu';
+    if (gpus.value === '0') gpus.value = '1';
+    cpus.value = cpus.value && Number(cpus.value) > 0 ? cpus.value : '8';
+  }
+}
+
+function currentComputeType() {
+  return document.getElementById('btn-compute-gpu').className.includes('bg-accent') ? 'gpu' : 'cpu';
+}
+
+function focusNewNotebook() {
+  document.getElementById('nb-new-name').focus();
+}
+
+async function createNotebook() {
+  if (!_project) {
+    launchStatus('Select a project first.', 'red');
+    return;
+  }
+  const name = document.getElementById('nb-new-name').value.trim() || 'Untitled.ipynb';
+  launchStatus('Creating notebook...');
+  const r = await fetch('/api/notebooks/create', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ project_id: _project.id, name }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    launchStatus(data.error || 'Could not create notebook.', 'red');
+    return;
+  }
+  document.getElementById('nb-new-name').value = '';
+  await selectNotebookProject();
+  ensureOption('nb-file', data.notebook.path, data.notebook.rel_path || data.notebook.name);
+  markNotebookInputsUnsaved();
+  launchStatus('Notebook created.', 'green');
+}
+
+async function uploadNotebookFiles(files) {
+  if (!_project) {
+    launchStatus('Select a project first.', 'red');
+    document.getElementById('nb-upload-file').value = '';
+    return;
+  }
+  const arr = Array.from(files || []);
+  if (!arr.length) return;
+  launchStatus(`Uploading ${arr.length} notebook file(s)...`);
+  const form = new FormData();
+  arr.forEach(file => {
+    form.append('files', file);
+    form.append('paths', file.name);
+  });
+  const r = await fetch(`/api/projects/${encodeURIComponent(_project.id)}/upload?kind=notebook`, {
+    method: 'POST',
+    body: form,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    launchStatus(data.error || 'Could not upload notebook file.', 'red');
+    return;
+  }
+  await selectNotebookProject();
+  const saved = (data.files || []).find(file => file.path);
+  if (saved?.path) ensureOption('nb-file', saved.path, saved.name || saved.path);
+  document.getElementById('nb-upload-file').value = '';
+  markNotebookInputsUnsaved();
+  launchStatus('Notebook upload complete.', 'green');
+}
+
+async function uploadDatasetFiles(files) {
+  if (!_project) {
+    launchStatus('Select a project first.', 'red');
+    document.getElementById('nb-upload-dataset').value = '';
+    return;
+  }
+  const arr = Array.from(files || []);
+  if (!arr.length) return;
+  launchStatus(`Uploading ${arr.length} dataset file(s)...`);
+  const form = new FormData();
+  arr.forEach(file => {
+    form.append('files', file);
+    form.append('paths', file.webkitRelativePath || file.name);
+  });
+  const r = await fetch(`/api/projects/${encodeURIComponent(_project.id)}/upload?kind=dataset`, {
+    method: 'POST',
+    body: form,
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    launchStatus(data.error || 'Could not upload dataset folder.', 'red');
+    return;
+  }
+  await selectNotebookProject();
+  const first = arr[0];
+  const topFolder = (first?.webkitRelativePath || '').split(/[\\/]/).filter(Boolean)[0];
+  if (topFolder) {
+    const datasetPath = `${_project.dataset_dir}/${topFolder.replace(/[^\w.\- ]+/g, '_')}`;
+    ensureOption('nb-dataset', datasetPath, topFolder);
+  }
+  document.getElementById('nb-upload-dataset').value = '';
+  markNotebookInputsUnsaved();
+  launchStatus('Dataset upload complete.', 'green');
+}
+
+function browserStartPath(kind) {
+  if (!_project) return USER_HOME || '.';
+  if (kind === 'dataset') return _project.dataset_dir;
+  if (kind === 'venv') return _project.env_dir;
+  return _project.notebook_dir || _project.project_dir;
+}
+
+function openBrowser(kind) {
+  _browserKind = kind;
+  document.getElementById('browser-title').textContent =
+    kind === 'dataset' ? 'Browse Dataset Folder'
+      : kind === 'venv' ? 'Browse Virtual Environment'
+        : 'Browse Notebook File';
+  document.getElementById('browser-help').textContent =
+    kind === 'dataset' ? 'Choose a folder to export as DATASET_PATH.'
+      : kind === 'venv' ? 'Choose a folder that contains bin/activate.'
+        : 'Choose an .ipynb file to open in the notebook session.';
+  document.getElementById('browser-use-folder').classList.toggle('hidden', kind === 'notebook');
+  document.getElementById('path-browser-modal').classList.remove('hidden');
+  browsePath(browserStartPath(kind));
+}
+
+function closeBrowser() {
+  document.getElementById('path-browser-modal').classList.add('hidden');
+}
+
+function parentBrowserPath() {
+  if (!_browserPath || _browserPath === '.') return '.';
+  const clean = _browserPath.replace(/\/+$/, '');
+  const parent = clean.split('/').slice(0, -1).join('/');
+  return parent || '.';
+}
+
+function toAbsolutePath(relOrAbs) {
+  const home = String(USER_HOME || '').replace(/\/+$/, '');
+  if (!relOrAbs || relOrAbs === '.') return _project?.project_dir || home || '.';
+  if (relOrAbs.startsWith('/')) return relOrAbs;
+  if (relOrAbs.startsWith('~/')) return home + '/' + relOrAbs.slice(2);
+  return home + '/' + relOrAbs.replace(/^\/+/, '');
+}
+
+async function browsePath(nextPath = '.') {
+  const list = document.getElementById('browser-list');
+  const label = document.getElementById('browser-path-label');
+  list.innerHTML = '<div class="text-sm text-gray-500">Loading...</div>';
+  const r = await fetch('/api/files/list?path=' + encodeURIComponent(nextPath || '.'));
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    list.innerHTML = `<div class="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">${escapeHtml(data.error || 'Could not list path')}</div>`;
+    return;
+  }
+  _browserPath = data.abs || toAbsolutePath(data.path || nextPath || '.');
+  label.textContent = data.abs || data.path || '.';
+  const entries = data.entries || [];
+  if (!entries.length) {
+    list.innerHTML = '<div class="text-sm text-gray-500 py-8 text-center">No visible files or folders here.</div>';
+    return;
+  }
+  list.innerHTML = entries.map(entry => {
+    const isDir = entry.type === 'dir';
+    const abs = entry.rel_path?.startsWith('/') ? entry.rel_path : toAbsolutePath(entry.rel_path);
+    const canSelectNotebook = _browserKind === 'notebook' && !isDir && /\.ipynb$/i.test(entry.name || '');
+    const canSelectFolder = (_browserKind === 'dataset' || _browserKind === 'venv') && isDir;
+    return `
+      <div class="flex items-center gap-3 border border-gray-200 rounded-lg px-3 py-2 hover:border-indigo-200 hover:bg-indigo-50/30">
+        <button type="button" class="min-w-0 flex-1 text-left" onclick="${isDir ? `browsePath('${escapeJs(abs)}')` : canSelectNotebook ? `selectBrowserPath('${escapeJs(abs)}')` : ''}">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-xs uppercase tracking-wide text-gray-400">${isDir ? 'dir' : 'file'}</span>
+            <span class="text-sm ${isDir ? 'text-indigo-700' : 'text-gray-800'} truncate">${escapeHtml(entry.name)}</span>
+          </div>
+          <div class="mono text-[11px] text-gray-400 truncate">${escapeHtml(abs)}</div>
+        </button>
+        ${canSelectFolder ? `<button type="button" onclick="selectBrowserPath('${escapeJs(abs)}')" class="px-2.5 py-1.5 rounded-md bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700">Select</button>` : ''}
+        ${canSelectNotebook ? `<button type="button" onclick="selectBrowserPath('${escapeJs(abs)}')" class="px-2.5 py-1.5 rounded-md bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700">Select</button>` : ''}
+      </div>`;
+  }).join('');
+}
+
+function selectBrowserPath(absPath) {
+  if (_browserKind === 'dataset') ensureOption('nb-dataset', absPath, 'browsed: ' + absPath);
+  else if (_browserKind === 'venv') ensureOption('nb-venv', absPath, 'browsed: ' + absPath);
+  else ensureOption('nb-file', absPath, 'browsed: ' + absPath);
+  markNotebookInputsUnsaved();
+  closeBrowser();
+}
+
+async function saveNotebookInputs() {
+  if (!_project) {
+    setNotebookSaveStatus('Select a project first.', 'red');
+    return;
+  }
+  const notebookPath = document.getElementById('nb-file').value;
+  const datasetPath = document.getElementById('nb-dataset').value;
+  const venvPath = document.getElementById('nb-venv').value;
+
+  if (!notebookPath) {
+    setNotebookSaveStatus('Select a notebook file before saving.', 'red');
+    return;
+  }
+
+  setNotebookSaveStatus('Saving...', 'slate');
+  const r = await fetch(`/api/projects/${encodeURIComponent(_project.id)}/notebook-inputs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      script_path: notebookPath,
+      dataset_path: datasetPath || '',
+      venv_path: venvPath || '',
+    }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    setNotebookSaveStatus(data.error || 'Could not save notebook inputs.', 'red');
+    return;
+  }
+  _project = { ..._project, ...(data.project || {}), inputs: data.inputs || data.project?.inputs || {} };
+  setNotebookSaveStatus('Saved to project.', 'green');
+  setTimeout(() => {
+    const status = document.getElementById('notebook-save-status');
+    if (status.textContent === 'Saved to project.') setNotebookSaveStatus('Saved notebook inputs will load with this project.');
+  }, 2500);
+}
+
+function useCurrentBrowserFolder() {
+  selectBrowserPath(_browserPath || browserStartPath(_browserKind));
+}
+
+async function loadGpuSummary() {
+  const el = document.getElementById('gpu-summary');
+  el.textContent = 'Loading cluster availability...';
+  const r = await fetch('/api/cluster/nodes');
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    el.textContent = data.error || 'Could not load cluster nodes';
+    return;
+  }
+  const nodes = data.nodes || [];
+  const gpuNodes = nodes.filter(n => (n.ngpus_avail || 0) > 0);
+  const totalGpu = gpuNodes.reduce((sum, node) => sum + (parseInt(node.ngpus_avail, 10) || 0), 0);
+  const usedGpu = gpuNodes.reduce((sum, node) => sum + (parseInt(node.ngpus_assigned, 10) || 0), 0);
+  const totalCpu = nodes.reduce((sum, node) => sum + (parseInt(node.ncpus_avail, 10) || 0), 0);
+  const usedCpu = nodes.reduce((sum, node) => sum + (parseInt(node.ncpus_assigned, 10) || 0), 0);
+  const fitsGpuNotebook = nodes.some(node => {
+    const cpuFree = Math.max((parseInt(node.ncpus_avail, 10) || 0) - (parseInt(node.ncpus_assigned, 10) || 0), 0);
+    const gpuFree = Math.max((parseInt(node.ngpus_avail, 10) || 0) - (parseInt(node.ngpus_assigned, 10) || 0), 0);
+    return cpuFree >= 2 && gpuFree >= 1;
+  });
+  el.textContent = `Cluster snapshot: GPU ${Math.max(totalGpu - usedGpu, 0)}/${totalGpu} free, CPU ${Math.max(totalCpu - usedCpu, 0)}/${totalCpu} free. One-node fit for a 1 GPU + 2 CPU notebook: ${fitsGpuNotebook ? 'available now' : 'not available yet'}.`;
+}
+
+function readLaunchForm() {
+  return {
+    project_id: _project?.id || '',
+    notebook_path: document.getElementById('nb-file').value,
+    dataset_path: document.getElementById('nb-dataset').value,
+    venv_path: document.getElementById('nb-venv').value,
+    compute_type: currentComputeType(),
+    queue: document.getElementById('nb-queue').value,
+    cpus: document.getElementById('nb-cpus').value.trim(),
+    gpus: document.getElementById('nb-gpus').value,
+    walltime: document.getElementById('nb-walltime').value.trim(),
+  };
+}
+
+function validateLaunch(data) {
+  if (!_project) return 'Select a project first.';
+  if (!data.notebook_path) return 'Select a notebook file first.';
+  if (!/^\d{1,3}:\d{2}:\d{2}$/.test(data.walltime || '')) return 'Walltime must be HH:MM:SS.';
+  if (!(Number(data.cpus) > 0)) return 'CPU count must be greater than zero.';
+  if (data.compute_type === 'gpu' && !(Number(data.gpus) > 0)) return 'GPU sessions need at least one GPU.';
+  return '';
+}
+
+async function launchNotebook() {
+  const data = readLaunchForm();
+  const error = validateLaunch(data);
+  if (error) {
+    launchStatus(error, 'red');
+    return;
+  }
+  const button = document.getElementById('btn-launch-notebook');
+  button.disabled = true;
+  launchStatus('Launching notebook session...');
+  try {
+    const r = await fetch('/api/notebooks/launch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    const result = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      launchStatus(result.error || 'Could not launch notebook session.', 'red');
+      return;
+    }
+    launchStatus('Notebook job submitted. Tracking session now.', 'green');
+    setNotebookViewMode('sessions');
+    await loadSessions(true);
+    if (result.session?.session_key) {
+      await selectSession(result.session.session_key, true);
+    }
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function loadSessions(sync = true) {
+  const query = new URLSearchParams();
+  if (_project?.slug) query.set('project', _project.slug);
+  if (!sync) query.set('sync', '0');
+  const r = await fetch('/api/notebooks/sessions?' + query.toString());
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    document.getElementById('session-list').innerHTML = `<div class="text-sm text-red-300">${escapeHtml(data.error || 'Could not load sessions')}</div>`;
+    return;
+  }
+  _sessions = data.sessions || [];
+  if (_selectedSession) {
+    const next = _sessions.find(session => session.session_key === _selectedSession.session_key);
+    _selectedSession = next || _selectedSession;
+  }
+  renderSessionList();
+  if (_selectedSession && _sessions.some(session => session.session_key === _selectedSession.session_key)) {
+    renderSessionDetail(_selectedSession);
+  }
+  schedulePoll();
+}
+
+function renderSessionList() {
+  const host = document.getElementById('session-list');
+  const count = document.getElementById('session-count');
+  count.textContent = `${_sessions.length} session${_sessions.length === 1 ? '' : 's'}`;
+  if (!_sessions.length) {
+    host.innerHTML = '<div class="text-sm text-slate-500">No notebook sessions for this project yet.</div>';
+    return;
+  }
+  host.innerHTML = _sessions.map(session => `
+    <button type="button"
+            onclick="selectSession('${escapeHtml(session.session_key)}')"
+            class="w-full text-left border rounded-lg px-4 py-3 transition ${_selectedSession?.session_key === session.session_key ? 'border-indigo-400 bg-indigo-50/40' : 'border-ink-600 bg-ink-900/50 hover:border-indigo-300'}">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <div class="font-medium text-sm truncate">${escapeHtml(session.notebook_name || session.session_key)}</div>
+          <div class="mono text-[11px] text-slate-500 truncate">${escapeHtml(session.session_key)}</div>
+        </div>
+        <span class="text-xs px-2 py-0.5 rounded border ${sessionBadge(session.status)}">${escapeHtml(session.status || 'preparing')}</span>
+      </div>
+      <div class="grid grid-cols-2 gap-2 mt-3 text-xs text-slate-500">
+        <div>Queue: <span class="mono text-slate-300">${escapeHtml(session.queue || '-')}</span></div>
+        <div>${escapeHtml(session.compute_type || 'gpu').toUpperCase()} / CPU ${escapeHtml(session.cpus || '-')} / GPU ${escapeHtml(session.gpus || '0')}</div>
+        <div>Job: <span class="mono text-slate-300">${escapeHtml(session.pbs_job_id || '--')}</span></div>
+        <div>Node: <span class="mono text-slate-300">${escapeHtml(session.node || '--')}</span></div>
+      </div>
+    </button>
+  `).join('');
+}
+
+async function selectSession(sessionKey, forceRefresh = false) {
+  const current = _sessions.find(session => session.session_key === sessionKey) || _selectedSession;
+  if (!current) return;
+  if (forceRefresh || current.status !== 'ready') {
+    const r = await fetch('/api/notebooks/' + encodeURIComponent(sessionKey) + '/refresh', { method: 'POST' });
+    const data = await r.json().catch(() => ({}));
+    if (r.ok && data.session) {
+      const index = _sessions.findIndex(session => session.session_key === sessionKey);
+      if (index >= 0) _sessions[index] = data.session;
+      _selectedSession = data.session;
+    } else {
+      _selectedSession = current;
+    }
+  } else {
+    _selectedSession = current;
+  }
+  renderSessionList();
+  renderSessionDetail(_selectedSession);
+  setNotebookViewMode('sessions');
+  await Promise.all([loadSelectedLog('out'), loadSelectedLog('err')]);
+  schedulePoll();
+}
+
+function renderSessionDetail(session) {
+  const detail = document.getElementById('session-detail');
+  const actionHint = document.getElementById('session-action-hint');
+  const openButton = document.getElementById('btn-open-session');
+  const refreshButton = document.getElementById('btn-refresh-session');
+  const stopButton = document.getElementById('btn-stop-session');
+  const deleteButton = document.getElementById('btn-delete-session');
+
+  if (!session) {
+    detail.textContent = 'Select a notebook session to inspect it.';
+    actionHint.classList.add('hidden');
+    actionHint.textContent = '';
+    openButton.disabled = true;
+    openButton.textContent = 'Open session';
+    refreshButton.disabled = true;
+    stopButton.disabled = true;
+    deleteButton.disabled = true;
+    return;
+  }
+
+  const copy = sessionActionCopy(session);
+  actionHint.classList.remove('hidden');
+  actionHint.textContent = copy.hint;
+  actionHint.className = `rounded-lg border px-3 py-2 text-xs ${
+    sessionTone(session.status) === 'green'
+      ? 'border-green-500/30 bg-green-500/10 text-green-200'
+      : sessionTone(session.status) === 'red'
+        ? 'border-red-500/30 bg-red-500/10 text-red-200'
+        : sessionTone(session.status) === 'amber'
+          ? 'border-amber-500/30 bg-amber-500/10 text-amber-100'
+          : 'border-ink-600 bg-ink-900/60 text-slate-400'
+  }`;
+  openButton.disabled = !session.session_key;
+  openButton.textContent = copy.button;
+  refreshButton.disabled = false;
+  stopButton.disabled = ['stopped', 'failed'].includes(session.status);
+  deleteButton.disabled = false;
+
+  detail.innerHTML = `
+    <div class="space-y-3 text-sm">
+      <div class="rounded-lg border border-ink-600 bg-ink-900/50 p-3">
+        <div class="flex items-start justify-between gap-3 flex-wrap">
+          <div class="min-w-0">
+            <div class="font-medium text-slate-100 break-words">${escapeHtml(session.notebook_name || session.session_key || 'Notebook session')}</div>
+            <div class="mono text-xs text-slate-500 break-all mt-1">${escapeHtml(session.session_key || '-')}</div>
+          </div>
+          <span class="text-xs px-2 py-1 rounded border ${sessionBadge(session.status)}">${escapeHtml(session.status || 'preparing')}</span>
+        </div>
+      </div>
+      <div class="grid sm:grid-cols-2 gap-3">
+        ${detailCard('Job', session.pbs_job_id || '-', true)}
+        ${detailCard('Node / Port', (session.node || '--') + (session.port ? ':' + session.port : ''), true)}
+        ${detailCard('Notebook', session.notebook_path || '-', true)}
+        ${detailCard('Open URL', session.open_url || '-', true)}
+        ${detailCard('Dataset', session.dataset_path || '-', true)}
+        ${detailCard('Virtualenv', session.venv_path || '-', true)}
+        ${detailCard('Session folder', session.session_dir || '-', true)}
+        ${detailCard('Comment', session.last_comment || '-')}
+        ${detailCard('Last error', session.last_error || '-')}
+      </div>
+    </div>`;
+}
+
+async function loadSelectedLog(which) {
+  if (!_selectedSession) return;
+  const target = which === 'err' ? document.getElementById('session-err') : document.getElementById('session-log');
+  target.textContent = 'Loading...';
+  const r = await fetch(`/api/notebooks/${encodeURIComponent(_selectedSession.session_key)}/log?which=${which}`);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    target.textContent = data.error || 'Could not load log';
+    return;
+  }
+  if (!data.exists) {
+    target.textContent = 'Log file not created yet.';
+    return;
+  }
+  const prefix = data.source === 'wrapper'
+    ? 'Showing PBS wrapper log because the notebook launcher log was not created yet.\n\n'
+    : '';
+  target.textContent = prefix + (data.content || '(empty)');
+}
+
+async function refreshSelectedSession() {
+  if (!_selectedSession) return;
+  await selectSession(_selectedSession.session_key, true);
+}
+
+async function stopSelectedSession() {
+  if (!_selectedSession) return;
+  if (!confirm(`Stop notebook session "${_selectedSession.notebook_name || _selectedSession.session_key}"?`)) return;
+  const r = await fetch(`/api/notebooks/${encodeURIComponent(_selectedSession.session_key)}/stop`, { method: 'POST' });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    launchStatus(data.error || 'Could not stop notebook session.', 'red');
+    return;
+  }
+  launchStatus('Notebook session stop requested.', 'green');
+  await loadSessions(true);
+  if (data.session) {
+    _selectedSession = data.session;
+    renderSessionDetail(_selectedSession);
+    await Promise.all([loadSelectedLog('out'), loadSelectedLog('err')]);
+  }
+}
+
+async function deleteSelectedSession() {
+  if (!_selectedSession) return;
+  const label = _selectedSession.notebook_name || _selectedSession.session_key;
+  const warning = ['queued', 'starting', 'ready', 'held', 'stopping'].includes(String(_selectedSession.status || ''))
+    ? ' This will also cancel the active PBS job before removing the session entry.'
+    : '';
+  if (!confirm(`Delete notebook session "${label}"?${warning}`)) return;
+
+  const r = await fetch(`/api/notebooks/${encodeURIComponent(_selectedSession.session_key)}`, { method: 'DELETE' });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    launchStatus(data.error || 'Could not delete notebook session.', 'red');
+    return;
+  }
+
+  launchStatus(`Notebook session "${label}" deleted.`, 'green');
+  document.getElementById('session-log').textContent = 'No log loaded.';
+  document.getElementById('session-err').textContent = 'No log loaded.';
+  _sessions = _sessions.filter(session => session.session_key !== _selectedSession.session_key);
+  _selectedSession = null;
+  renderSessionList();
+  renderSessionDetail(null);
+  schedulePoll();
+}
+
+function openSessionPage() {
+  if (!_selectedSession?.session_key) return;
+  window.location.href = '/notebook/session/' + encodeURIComponent(_selectedSession.session_key);
+}
+
+function schedulePoll() {
+  clearTimeout(_pollTimer);
+  if (!_selectedSession || ['ready', 'queued', 'starting', 'held', 'stopping'].includes(_selectedSession.status)) {
+    _pollTimer = setTimeout(() => {
+      if (_selectedSession) selectSession(_selectedSession.session_key, true);
+      else loadSessions(true);
+    }, _selectedSession?.status === 'ready' ? 8000 : 5000);
+  }
+}
+
+document.getElementById('nb-gpus').addEventListener('change', () => {
+  if (Number(document.getElementById('nb-gpus').value) === 0 && currentComputeType() === 'gpu') {
+    document.getElementById('nb-cpus').value = document.getElementById('nb-cpus').value || '8';
+  }
+});
+
+['nb-file', 'nb-dataset', 'nb-venv'].forEach((id) => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener('change', () => markNotebookInputsUnsaved());
+});
+
+loadNotebookProjects();
+loadGpuSummary();
+setComputeType('gpu');
+initializeNotebookViewMode();
+</script>

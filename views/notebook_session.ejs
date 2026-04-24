@@ -1,0 +1,150 @@
+<div class="space-y-4">
+  <div class="flex items-start justify-between gap-4 flex-wrap">
+    <div>
+      <h1 class="text-2xl font-semibold">Notebook Session</h1>
+      <p id="session-status" class="text-sm text-slate-400 mt-1">Loading notebook session...</p>
+    </div>
+    <div class="flex items-center gap-2 flex-wrap">
+      <a href="/notebook" class="bg-ink-700 hover:bg-ink-600 text-white text-sm px-4 py-2 rounded-md">Back to notebook</a>
+      <button id="btn-session-refresh" type="button" onclick="refreshSession(true)" class="bg-ink-700 hover:bg-ink-600 text-white text-sm px-4 py-2 rounded-md">Refresh</button>
+      <button id="btn-session-stop" type="button" onclick="stopSession()" class="bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-sm px-4 py-2 rounded-md">Stop session</button>
+    </div>
+  </div>
+
+  <div class="grid xl:grid-cols-[minmax(280px,.36fr)_minmax(0,.64fr)] gap-4 items-start">
+    <aside class="bg-ink-800 border border-ink-600 rounded-xl p-5 space-y-4">
+      <div id="session-meta" class="text-sm text-slate-500">Waiting for session data...</div>
+      <div class="space-y-2">
+        <div class="font-medium text-sm">Launch log</div>
+        <pre id="session-log" class="mono text-xs text-slate-200 whitespace-pre-wrap break-all min-h-[18rem] max-h-[28rem] overflow-auto scrollbar-thin">No log loaded.</pre>
+      </div>
+    </aside>
+
+    <section class="bg-ink-800 border border-ink-600 rounded-xl overflow-hidden min-h-[78vh]">
+      <div class="px-4 py-3 border-b border-ink-600 flex items-center justify-between gap-3 flex-wrap">
+        <div class="min-w-0">
+          <div class="font-medium">Live Notebook</div>
+          <div id="iframe-status" class="text-xs text-slate-500 truncate">Waiting for notebook server...</div>
+        </div>
+        <a id="open-direct-link" href="#" target="_blank" rel="noopener" class="bg-accent hover:bg-accent-soft text-white text-sm px-3 py-2 rounded-md hidden">Open direct</a>
+      </div>
+      <div id="iframe-placeholder" class="p-10 text-center text-slate-500">The notebook UI will appear here when the session is ready.</div>
+      <iframe id="session-frame" class="hidden w-full h-[76vh] bg-white" title="Notebook session"></iframe>
+    </section>
+  </div>
+</div>
+
+<script>
+const SESSION_KEY = <%- JSON.stringify(typeof sessionKey === 'undefined' ? '' : sessionKey) %>;
+let _session = null;
+let _timer = null;
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+}
+
+function statusText(message, tone = 'slate') {
+  const el = document.getElementById('session-status');
+  el.className = `text-sm mt-1 ${tone === 'red' ? 'text-red-300' : tone === 'green' ? 'text-green-400' : tone === 'amber' ? 'text-amber-300' : 'text-slate-400'}`;
+  el.textContent = message;
+}
+
+function renderMeta(session) {
+  document.getElementById('session-meta').innerHTML = `
+    <div class="space-y-3">
+      <div><div class="text-slate-500">Notebook</div><div class="mono break-all">${escapeHtml(session.notebook_path || '-')}</div></div>
+      <div><div class="text-slate-500">Session</div><div class="mono break-all">${escapeHtml(session.session_key || '-')}</div></div>
+      <div><div class="text-slate-500">Job</div><div class="mono break-all">${escapeHtml(session.pbs_job_id || '-')}</div></div>
+      <div><div class="text-slate-500">Status</div><div>${escapeHtml(session.status || '-')}</div></div>
+      <div><div class="text-slate-500">Node / Port</div><div class="mono break-all">${escapeHtml((session.node || '--') + (session.port ? ':' + session.port : ''))}</div></div>
+      <div><div class="text-slate-500">Dataset</div><div class="mono break-all">${escapeHtml(session.dataset_path || '-')}</div></div>
+      <div><div class="text-slate-500">Virtualenv</div><div class="mono break-all">${escapeHtml(session.venv_path || '-')}</div></div>
+      <div><div class="text-slate-500">Comment</div><div>${escapeHtml(session.last_comment || '-')}</div></div>
+      <div><div class="text-slate-500">Last error</div><div>${escapeHtml(session.last_error || '-')}</div></div>
+    </div>`;
+}
+
+function renderFrame(session) {
+  const iframe = document.getElementById('session-frame');
+  const placeholder = document.getElementById('iframe-placeholder');
+  const iframeStatus = document.getElementById('iframe-status');
+  const openDirect = document.getElementById('open-direct-link');
+  const stopButton = document.getElementById('btn-session-stop');
+
+  stopButton.disabled = ['stopped', 'failed'].includes(session.status);
+  if (session.status === 'ready' && session.open_url) {
+    iframe.classList.remove('hidden');
+    placeholder.classList.add('hidden');
+    iframeStatus.textContent = session.open_url;
+    openDirect.href = session.open_url;
+    openDirect.classList.remove('hidden');
+    if (iframe.src !== session.open_url) iframe.src = session.open_url;
+    statusText('Notebook session is ready.', 'green');
+  } else {
+    iframe.classList.add('hidden');
+    placeholder.classList.remove('hidden');
+    placeholder.textContent =
+      session.status === 'queued' ? 'Notebook session is waiting in the PBS queue...'
+      : session.status === 'held' ? 'Notebook session is held. Check the comment and logs on the left.'
+      : session.status === 'failed' ? 'Notebook session failed to start. Check the logs on the left.'
+      : session.status === 'stopped' ? 'Notebook session has stopped.'
+      : 'Notebook server is starting...';
+    iframeStatus.textContent = session.open_url || 'Waiting for notebook server...';
+    openDirect.classList.add('hidden');
+    statusText(`Notebook session is ${session.status}.`, session.status === 'held' || session.status === 'failed' ? 'red' : 'amber');
+  }
+}
+
+async function loadLog() {
+  const host = document.getElementById('session-log');
+  const r = await fetch(`/api/notebooks/${encodeURIComponent(SESSION_KEY)}/log?which=out`);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    host.textContent = data.error || 'Could not load log';
+    return;
+  }
+  if (!data.exists) {
+    host.textContent = 'Log file not created yet.';
+    return;
+  }
+  const prefix = data.source === 'wrapper'
+    ? 'Showing PBS wrapper log because the notebook launcher log was not created yet.\n\n'
+    : '';
+  host.textContent = prefix + (data.content || '(empty)');
+}
+
+async function refreshSession(forceLog = false) {
+  const r = await fetch(`/api/notebooks/${encodeURIComponent(SESSION_KEY)}/refresh`, { method: 'POST' });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    statusText(data.error || 'Could not refresh notebook session.', 'red');
+    return;
+  }
+  _session = data.session;
+  renderMeta(_session);
+  renderFrame(_session);
+  if (forceLog || ['queued', 'starting', 'held', 'failed', 'stopped'].includes(_session.status)) await loadLog();
+  scheduleRefresh();
+}
+
+async function stopSession() {
+  if (!_session) return;
+  if (!confirm(`Stop notebook session "${_session.notebook_name || _session.session_key}"?`)) return;
+  const r = await fetch(`/api/notebooks/${encodeURIComponent(SESSION_KEY)}/stop`, { method: 'POST' });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    statusText(data.error || 'Could not stop notebook session.', 'red');
+    return;
+  }
+  await refreshSession(true);
+}
+
+function scheduleRefresh() {
+  clearTimeout(_timer);
+  if (!_session || ['queued', 'starting', 'ready', 'held', 'stopping'].includes(_session.status)) {
+    _timer = setTimeout(() => refreshSession(false), _session?.status === 'ready' ? 8000 : 5000);
+  }
+}
+
+refreshSession(true);
+</script>

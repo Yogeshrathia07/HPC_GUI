@@ -1,0 +1,11 @@
+{
+  "session_key": "Notebook_Regression_1776967149662_ef29ef",
+  "status": "starting",
+  "node": "gpu01",
+  "port": 8888,
+  "token": "31001c92afecb5a25e999f6fd0474a275efc",
+  "base_url": "/notebook-proxy/Notebook_Regression_1776967149662_ef29ef/",
+  "notebook_relpath": "HPC_MANAGER_WORKSPACE/notebooks/Notebook_Regression/Analysis_Notebook.ipynb",
+  "started_at": "2026-04-23T17:59:09.686Z",
+  "last_error": ""
+}

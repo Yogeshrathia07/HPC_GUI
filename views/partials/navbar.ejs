@@ -13,6 +13,8 @@
                { href: '/projects',    id: 'projects',  label: 'Projects' },
                { href: '/jobs',        id: 'jobs',      label: 'Jobs' },
                { href: '/submit',      id: 'submit',    label: 'Submit' },
+               { href: '/notebook',    id: 'notebook',  label: 'Notebook' },
+               { href: '/terminal',    id: 'terminal',  label: 'Terminal' },
                { href: '/cluster',     id: 'cluster',   label: 'Cluster' },
                { href: '/history',     id: 'history',   label: 'History' },
                { href: '/files',       id: 'files',     label: 'Files' },
@@ -53,9 +55,10 @@
           </button>
           <div class="hidden group-hover:block absolute right-0 top-full mt-1 bg-white border border-gray-200 rounded-xl shadow-xl min-w-[200px] py-1 z-50">
             <div class="px-3 py-2 text-xs text-gray-400 border-b border-gray-100">
-              HPC user: <span class="mono text-gray-700 font-semibold"><%= user.hpc_username %></span>
+              SSH: <span class="mono text-gray-700 font-semibold"><%= user.hpc_username %>@<%= user.ssh_host || 'hpc' %></span>
             </div>
             <a href="/settings" class="block px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 rounded-b-xl">Settings</a>
+            <button onclick="disconnectHpc()" class="w-full text-left block px-3 py-2 text-sm text-red-600 hover:bg-red-50 rounded-b-xl">Disconnect</button>
           </div>
         </div>
       </div>
@@ -63,3 +66,9 @@
     </div>
   </div>
 </nav>
+<script>
+async function disconnectHpc() {
+  await fetch('/api/auth/logout', { method: 'POST' });
+  window.location.href = '/login';
+}
+</script>

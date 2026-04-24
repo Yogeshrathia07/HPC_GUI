@@ -1,0 +1,63 @@
+<div class="min-h-[75vh] grid place-items-center">
+  <div class="w-full max-w-md bg-white border border-gray-200 rounded-xl shadow-sm p-6">
+    <div class="mb-6">
+      <h1 class="text-2xl font-semibold text-gray-900">Connect to HPC</h1>
+      <p class="text-sm text-gray-500 mt-1">Enter your HPC SSH login and password. The HPC server verifies the credentials.</p>
+    </div>
+
+    <div id="login-error" class="hidden mb-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2"></div>
+
+    <form id="ssh-login-form" class="space-y-4">
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Username</label>
+        <input name="login" placeholder="yogesh.rathia@10.16.1.50" autocomplete="username" required
+          class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+      </div>
+
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Password</label>
+        <input name="password" type="password" autocomplete="current-password" required
+          class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+      </div>
+
+      <button id="btn-connect" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg py-2.5 text-sm font-medium">
+        Connect
+      </button>
+    </form>
+
+    <% if (typeof useMockPbs !== 'undefined' && useMockPbs) { %>
+      <div class="mt-4 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+        Mock mode is enabled. Any username will connect and job/cluster data will be fake. Set <span class="mono">USE_MOCK_PBS=0</span> for real SSH.
+      </div>
+    <% } %>
+  </div>
+</div>
+
+<script>
+document.getElementById('ssh-login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('btn-connect');
+  const err = document.getElementById('login-error');
+  err.classList.add('hidden');
+  btn.disabled = true;
+  btn.textContent = 'Connecting...';
+
+  const data = Object.fromEntries(new FormData(e.target));
+
+  const r = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+  const j = await r.json().catch(() => ({}));
+  btn.disabled = false;
+  btn.textContent = 'Connect';
+
+  if (!r.ok) {
+    err.textContent = j.error || 'Could not connect to HPC';
+    err.classList.remove('hidden');
+    return;
+  }
+  window.location.href = '/terminal';
+});
+</script>
